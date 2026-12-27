@@ -1,11 +1,13 @@
 // Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · adaptación de SVG OS a113690
 // Origen: ZCode · cheaper-inference/muse-ember-1.1 · razonamiento: no registrado · 2026-12-23 · sesión workflow "UI de finanzas y editores" · continúa docs/finance-crm-map.md
+// Evolución: AI Studio · Gemini · 2026-12-27 · tokens semánticos claro/oscuro y lista móvil de dos niveles
 'use client';
 
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Inbox, Loader2 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
 import type { FinanceBrand, FinanceEntry, FinanceKind } from '@/lib/financeTypes';
+import { plural } from '@/lib/workspaceLogic';
 import { formatAmount, formatCop, formatDateShort } from '../lib/financeUi';
 
 export interface ProjectLite {
@@ -25,19 +27,24 @@ interface Props {
   onNew: () => void;
 }
 
-const KIND_LABEL: Record<FinanceKind, { es: string; en: string; chip: string }> = {
-  gasto: { es: 'Gasto', en: 'Expense', chip: 'border-sky-400/40 text-sky-300 bg-sky-400/10' },
-  pago_equipo: { es: 'Pago equipo', en: 'Team payment', chip: 'border-violet-400/40 text-violet-300 bg-violet-400/10' },
-  reembolso: { es: 'Reembolso', en: 'Reimbursement', chip: 'border-emerald-400/40 text-emerald-300 bg-emerald-400/10' },
+const KIND_LABEL: Record<FinanceKind, { es: string; en: string; cls: string }> = {
+  gasto: { es: 'Gasto', en: 'Expense', cls: 'state-info' },
+  pago_equipo: { es: 'Pago equipo', en: 'Team payment', cls: 'state-violet' },
+  reembolso: { es: 'Reembolso', en: 'Reimbursement', cls: 'state-ok' },
 };
 
 const BRAND_LABEL: Record<FinanceBrand, string> = { svg: 'SVG', selva: 'Selva', lotto: 'Lotto' };
 
-/**
- * Tabla filtrable de movimientos. Los filtros viven en la página; aquí solo se agrupa por
- * proyecto con totales en COP. Las entradas sin convertir se reportan aparte, nunca se suman.
- */
-export default function FinanceTable({ entries, projects, membersById, accountsById, loading, error, onRetry, onNew }: Props) {
+export default function FinanceTable({
+  entries,
+  projects,
+  membersById,
+  accountsById,
+  loading,
+  error,
+  onRetry,
+  onNew,
+}: Props) {
   const { t } = useAdminI18n();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -62,7 +69,10 @@ export default function FinanceTable({ entries, projects, membersById, accountsB
       const sinConvertir = list.filter((e) => e.amount_cop === null).length;
       return {
         key,
-        title: key === 'sin-proyecto' ? t('Sin proyecto', 'No project') : projectName.get(key) ?? t('Proyecto', 'Project'),
+        title:
+          key === 'sin-proyecto'
+            ? t('Sin proyecto', 'No project')
+            : projectName.get(key) ?? t('Proyecto', 'Project'),
         entries: list,
         gastoCop,
         sinConvertir,
@@ -80,23 +90,19 @@ export default function FinanceTable({ entries, projects, membersById, accountsB
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-[#0e0e10] px-4 py-16 text-sm text-zinc-400">
-        <Loader2 size={16} strokeWidth={2} className="animate-spin" />
-        {t('Cargando movimientos…', 'Loading entries…')}
+      <div className="panel line" style={{ justifyContent: 'center', padding: 48 }}>
+        <Loader2 size={16} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+        <span>{t('Cargando movimientos…', 'Loading entries…')}</span>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div role="alert" className="rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-10 text-center">
-        <p className="text-sm font-semibold text-red-200">{t('No pudimos cargar los movimientos.', 'We could not load the entries.')}</p>
-        <p className="mt-1 text-xs text-red-300/80">{error}</p>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-4 rounded-full bg-[#1f6bff] px-4 py-2 font-syne text-xs font-bold text-white transition hover:bg-[#0d4fd1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f6bff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0a]"
-        >
+      <div role="alert" className="callout danger stack-sm" style={{ alignItems: 'center', padding: 32 }}>
+        <strong>{t('No pudimos cargar los movimientos.', 'We could not load the entries.')}</strong>
+        <small>{error}</small>
+        <button type="button" onClick={onRetry} className="btn sm primary">
           {t('Reintentar', 'Retry')}
         </button>
       </div>
@@ -105,135 +111,216 @@ export default function FinanceTable({ entries, projects, membersById, accountsB
 
   if (entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-white/15 bg-[#0e0e10] px-4 py-16 text-center">
-        <Inbox size={28} strokeWidth={2} className="mx-auto text-zinc-500" />
-        <p className="mt-3 font-syne font-bold text-white">{t('Todavía no hay movimientos con estos filtros.', 'No entries yet with these filters.')}</p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-zinc-400">
-          {t('Registra el primer gasto, pago al equipo o reembolso para empezar.', 'Record the first expense, team payment or reimbursement to get started.')}
+      <div className="empty-state">
+        <Inbox size={26} strokeWidth={2} aria-hidden="true" />
+        <h3>{t('Sin resultados con estos filtros', 'No entries match these filters')}</h3>
+        <p>
+          {t(
+            'Limpia los filtros para ver todos los movimientos registrados en la muestra.',
+            'Clear the filters to see all sample entries.',
+          )}
         </p>
-        <button
-          type="button"
-          onClick={onNew}
-          className="mt-4 rounded-full bg-[#1f6bff] px-4 py-2 font-syne text-xs font-bold text-white transition hover:bg-[#0d4fd1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f6bff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0a]"
-        >
-          {t('Registrar movimiento', 'Record entry')}
+        <button type="button" onClick={onNew} className="btn sm primary">
+          {t('Limpiar filtros', 'Clear filters')}
         </button>
       </div>
     );
   }
 
+  const renderDetails = (entry: FinanceEntry, groupTitle: string) => {
+    const person = entry.member_id ? membersById.get(entry.member_id) : undefined;
+    const account = entry.account_id ? accountsById.get(entry.account_id) : undefined;
+    return (
+      <details>
+        <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--txt)' }}>
+          {entry.concept}
+        </summary>
+        <div
+          style={{
+            marginTop: 8,
+            padding: 12,
+            borderRadius: 10,
+            border: '1px solid var(--line)',
+            background: 'var(--surface)',
+            fontSize: 12.5,
+            display: 'grid',
+            gap: 6,
+          }}
+        >
+          {[
+            [t('Proyecto', 'Project'), groupTitle],
+            [t('Pagó / adelantó', 'Paid / advanced by'), entry.paid_by && membersById.get(entry.paid_by)],
+            [t('Beneficiario', 'Recipient'), person],
+            [t('Cuenta de origen', 'Source account'), account],
+            [
+              t('Importe original', 'Original amount'),
+              `${formatAmount(entry.amount, entry.currency)} ${entry.currency}`,
+            ],
+            [t('Método', 'Method'), entry.method],
+            [t('Referencia', 'Reference'), entry.reference],
+            [t('Registrado por', 'Recorded by'), entry.created_by && membersById.get(entry.created_by)],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="line" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <span style={{ color: 'var(--mute)' }}>{label}</span>
+              <span style={{ color: 'var(--txt)' }}>{value || t('Sin registrar', 'Not recorded')}</span>
+            </div>
+          ))}
+          {entry.trm_used != null && (
+            <div className="line" style={{ justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--mute)' }}>TRM</span>
+              <span className="tabular">{entry.trm_used}</span>
+            </div>
+          )}
+          {entry.notes && (
+            <p style={{ marginTop: 4, color: 'var(--soft)', borderTop: '1px solid var(--line)', paddingTop: 6 }}>
+              {entry.notes}
+            </p>
+          )}
+        </div>
+      </details>
+    );
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="stack-sm" style={{ gap: 14 }}>
       {groups.map((group) => {
         const isCollapsed = collapsed.has(group.key);
         return (
-          <section key={group.key} className="overflow-hidden rounded-2xl border border-white/10 bg-[#0e0e10]">
+          <section key={group.key} className="fin-group">
             <button
               type="button"
               onClick={() => toggle(group.key)}
               aria-expanded={!isCollapsed}
-              className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left transition hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1f6bff]"
+              className="fin-group-head"
             >
-              {isCollapsed ? <ChevronRight size={16} strokeWidth={2} /> : <ChevronDown size={16} strokeWidth={2} />}
-              <span className="font-syne text-sm font-bold text-white">{group.title}</span>
-              <span className="text-xs text-zinc-500">
-                {group.entries.length} {group.entries.length === 1 ? t('movimiento', 'entry') : t('movimientos', 'entries')}
+              {isCollapsed ? (
+                <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
+              )}
+              <span className="font-syne" style={{ fontSize: 15 }}>
+                {group.title}
               </span>
-              <span className="ml-auto text-right">
-                <span className="block font-mono text-sm font-bold text-white">{formatCop(group.gastoCop)}</span>
-                <span className="block text-[10px] uppercase tracking-wide text-zinc-500">
+              <small style={{ display: 'inline' }}>
+                {t(
+                  plural(group.entries.length, 'movimiento', 'movimientos'),
+                  plural(group.entries.length, 'entry', 'entries'),
+                )}
+              </small>
+              <span style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                <strong className="tabular" style={{ display: 'block', fontSize: 14 }}>
+                  {formatCop(group.gastoCop)} COP
+                </strong>
+                <small style={{ fontSize: 11.5 }}>
                   {t('Gasto en COP', 'Expense in COP')}
-                  {group.sinConvertir > 0 ? ` · ${group.sinConvertir} ${t('sin convertir', 'not converted')}` : ''}
-                </span>
+                  {group.sinConvertir > 0
+                    ? ` · ${group.sinConvertir} ${t('sin convertir', 'unconverted')}`
+                    : ''}
+                </small>
               </span>
             </button>
-            {!isCollapsed ? (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <thead>
-                    <tr className="border-t border-white/10 text-left text-[11px] uppercase tracking-wide text-zinc-500">
-                      <th className="px-4 py-2 font-semibold">{t('Fecha', 'Date')}</th>
-                      <th className="px-4 py-2 font-semibold">{t('Concepto', 'Concept')}</th>
-                      <th className="px-4 py-2 font-semibold">{t('Tipo', 'Type')}</th>
-                      <th className="px-4 py-2 font-semibold">{t('Marca', 'Brand')}</th>
-                      <th className="px-4 py-2 font-semibold">{t('Persona / cuenta', 'Person / account')}</th>
-                      <th className="px-4 py-2 text-right font-semibold">{t('Monto', 'Amount')}</th>
-                      <th className="px-4 py-2 text-right font-semibold">COP</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.entries.map((entry) => {
-                      const kind = KIND_LABEL[entry.kind];
-                      const person = entry.member_id ? membersById.get(entry.member_id) : undefined;
-                      const account = entry.account_id ? accountsById.get(entry.account_id) : undefined;
-                      const archived = entry.archived_at !== null;
-                      return (
-                        <tr key={entry.id} className={`border-t border-white/5 ${archived ? 'opacity-50' : ''}`}>
-                          <td className="whitespace-nowrap px-4 py-3 text-zinc-400">{formatDateShort(entry.entry_date)}</td>
-                          <td className="px-4 py-3">
-                            <details className="min-w-44 max-w-sm">
-                              <summary className="min-h-11 cursor-pointer py-3 text-white underline underline-offset-4">{entry.concept}</summary>
-                              <dl className="space-y-2 break-words rounded-xl border border-white/15 p-3 text-xs text-zinc-200">
-                                {[
-                                  [t('Proyecto','Project'),group.title],
-                                  [t('Pagó','Paid by'),entry.paid_by && membersById.get(entry.paid_by)],
-                                  [t('Beneficiario','Recipient'),person],
-                                  [t('Cuenta de origen','Source account'),account],
-                                  [t('Importe original','Original amount'),`${formatAmount(entry.amount,entry.currency)} ${entry.currency}`],
-                                  [t('Método','Method'),entry.method],
-                                  [t('Referencia','Reference'),entry.reference],
-                                  [t('Registrado por','Recorded by'),entry.created_by && membersById.get(entry.created_by)],
-                                ].map(([label,value])=><div key={label}>
-                                  <dt className="text-zinc-400">{label}</dt>
-                                  <dd className="[overflow-wrap:anywhere]">{value || t('Sin registrar','Not recorded')}</dd>
-                                </div>)}
-                                {entry.trm_used != null && <div><dt>TRM</dt><dd>{entry.trm_used}</dd></div>}
-                                {entry.notes && <div><dt className="text-zinc-400">{t('Notas','Notes')}</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.notes}</dd></div>}
-                                {entry.proof_url && /^https:\/\//i.test(entry.proof_url) && <div>
-                                  <dt>{t('Soporte','Receipt')}</dt>
-                                  <dd><a className="inline-block py-3 underline" target="_blank" rel="noopener noreferrer" href={entry.proof_url}>{t('Abrir comprobante','Open receipt')}</a></dd>
-                                </div>}
-                              </dl>
-                            </details>
-                            {archived ? (
-                              <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wide text-zinc-500">
-                                {t('Archivado', 'Archived')}
+
+            {!isCollapsed && (
+              <>
+                <div className="fin-table-desktop">
+                  <table className="fin-table">
+                    <thead>
+                      <tr>
+                        <th>{t('Fecha', 'Date')}</th>
+                        <th>{t('Concepto', 'Concept')}</th>
+                        <th>{t('Tipo', 'Type')}</th>
+                        <th>{t('Marca', 'Brand')}</th>
+                        <th>{t('Persona / cuenta', 'Person / account')}</th>
+                        <th className="num">{t('Original', 'Original')}</th>
+                        <th className="num">COP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.entries.map((entry) => {
+                        const kind = KIND_LABEL[entry.kind];
+                        const person = entry.member_id ? membersById.get(entry.member_id) : undefined;
+                        const payer = entry.paid_by ? membersById.get(entry.paid_by) : undefined;
+                        const account = entry.account_id ? accountsById.get(entry.account_id) : undefined;
+                        const archived = entry.archived_at !== null;
+                        return (
+                          <tr key={entry.id} style={archived ? { opacity: 0.55 } : undefined}>
+                            <td className="tabular" style={{ whiteSpace: 'nowrap', color: 'var(--mute)' }}>
+                              {formatDateShort(entry.entry_date)}
+                            </td>
+                            <td>
+                              {renderDetails(entry, group.title)}
+                              {archived && (
+                                <small>{t('Archivado', 'Archived')}</small>
+                              )}
+                            </td>
+                            <td>
+                              <span className={kind.cls} style={{ fontSize: 12.5 }}>
+                                {t(kind.es, kind.en)}
                               </span>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${kind.chip}`}>
-                              {t(kind.es, kind.en)}
-                            </span>
-                            {entry.kind === 'gasto' ? (
-                              <span className="mt-1 block text-[11px] text-zinc-500">
-                                {entry.reimbursed_at
-                                  ? t('Reembolsado', 'Reimbursed')
-                                  : t('Sin reembolso registrado', 'No reimbursement recorded')}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3 text-zinc-400">{BRAND_LABEL[entry.brand]}</td>
-                          <td className="px-4 py-3 text-zinc-400">
-                            {[person, account].filter(Boolean).join(' · ') || '-'}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-white">
-                            {formatAmount(Number(entry.amount), entry.currency)}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-zinc-400">
-                            {entry.amount_cop === null ? (
-                              <span className="text-amber-300">{t('Sin convertir', 'Not converted')}</span>
-                            ) : (
-                              formatCop(Number(entry.amount_cop))
+                              {entry.kind === 'gasto' && (
+                                <small style={{ fontSize: 11.5 }}>
+                                  {entry.reimbursed_at
+                                    ? t('Reembolsado', 'Reimbursed')
+                                    : entry.paid_by
+                                      ? t(`Adelantó ${payer ?? 'equipo'}`, `Advanced by ${payer ?? 'team'}`)
+                                      : t('Pago directo', 'Direct payment')}
+                                </small>
+                              )}
+                            </td>
+                            <td style={{ color: 'var(--mute)' }}>{BRAND_LABEL[entry.brand]}</td>
+                            <td style={{ color: 'var(--soft)' }}>
+                              {[person, account].filter(Boolean).join(' · ') || '—'}
+                            </td>
+                            <td className="num">
+                              {formatAmount(Number(entry.amount), entry.currency)} {entry.currency}
+                            </td>
+                            <td className="num">
+                              {entry.amount_cop === null ? (
+                                <span className="state-warn">{t('Sin conversión', 'Unconverted')}</span>
+                              ) : (
+                                formatCop(Number(entry.amount_cop))
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="fin-mobile-list">
+                  {group.entries.map((entry) => {
+                    const kind = KIND_LABEL[entry.kind];
+                    const person = entry.member_id ? membersById.get(entry.member_id) : undefined;
+                    const account = entry.account_id ? accountsById.get(entry.account_id) : undefined;
+                    return (
+                      <article key={entry.id} className="fin-mobile-item">
+                        <div className="title" style={{ alignItems: 'flex-start' }}>
+                          <div className="row-main">{renderDetails(entry, group.title)}</div>
+                          <div className="end tabular">
+                            <strong>
+                              {entry.amount_cop === null
+                                ? `${formatAmount(entry.amount, entry.currency)} ${entry.currency}`
+                                : `${formatCop(Number(entry.amount_cop))} COP`}
+                            </strong>
+                            {entry.amount_cop === null && (
+                              <small className="late">{t('Sin conversión', 'Unconverted')}</small>
                             )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
+                          </div>
+                        </div>
+                        <div className="row-meta">
+                          <span className={kind.cls}>{t(kind.es, kind.en)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular">{formatDateShort(entry.entry_date)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{[person, account].filter(Boolean).join(' · ') || BRAND_LABEL[entry.brand]}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </section>
         );
       })}

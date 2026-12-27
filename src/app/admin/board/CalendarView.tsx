@@ -106,7 +106,7 @@ export default function CalendarView({
   const { t, lang } = useAdminI18n();
   const dateLocale = lang === 'en' ? enUS : es;
   const [cursor, setCursor] = useState(() => startOfMonth(new Date()));
-  const [view, setView] = useState<'mes' | 'semana'>('mes');
+  const [view, setView] = useState<'mes' | 'semana' | 'agenda'>('mes');
   const [filter, setFilter] = useState<'todo' | 'tareas' | 'hitos'>('todo');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
@@ -144,6 +144,17 @@ export default function CalendarView({
     }
     return map;
   }, [milestones]);
+
+  const agendaDays = useMemo(() => {
+    const keys = new Set<string>();
+    if (filter !== 'hitos') {
+      for (const key of tasksByDay.keys()) keys.add(key);
+    }
+    if (filter !== 'tareas') {
+      for (const key of milestonesByDay.keys()) keys.add(key);
+    }
+    return Array.from(keys).sort();
+  }, [filter, tasksByDay, milestonesByDay]);
 
   const prev = () => {
     setCursor((current) => (view === 'semana' ? subWeeks(current, 1) : subMonths(current, 1)));
@@ -221,6 +232,13 @@ export default function CalendarView({
             >
               {t('Semana', 'Week')}
             </button>
+            <button
+              className={view === 'agenda' ? 'is-active' : ''}
+              onClick={() => setView('agenda')}
+              type="button"
+            >
+              {t('Agenda', 'Agenda')}
+            </button>
           </div>
 
           <div className="pm-segmented" role="group" aria-label={t('Tipo', 'Type')}>
@@ -291,6 +309,87 @@ export default function CalendarView({
         </div>
       </header>
 
+      {view === 'agenda' ? (
+        <div className="stack-sm">
+          {agendaDays.length === 0 ? (
+            <div className="empty-state">
+              <h3>{t('Agenda vacía', 'Empty agenda')}</h3>
+              <p>{t('No hay tareas ni hitos con fecha bajo este filtro.', 'No dated tasks or milestones match this filter.')}</p>
+            </div>
+          ) : (
+            agendaDays.map((dayKey) => {
+              const dayTasks = filter === 'hitos' ? [] : tasksByDay.get(dayKey) || [];
+              const dayMilestones = filter === 'tareas' ? [] : milestonesByDay.get(dayKey) || [];
+              const formattedDay = format(
+                parseISO(dayKey),
+                lang === 'en' ? 'EEEE, MMM d' : "EEEE d 'de' MMM",
+                { locale: dateLocale },
+              ).replace(/^./, (l) => l.toUpperCase());
+              return (
+                <section key={dayKey} className="panel stack-sm" style={{ padding: 16 }}>
+                  <div className="title">
+                    <h3>{formattedDay} · <span className="tabular">{dayKey}</span></h3>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => onNewTaskOnDate(dayKey)}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      {t('Tarea', 'Task')}
+                    </button>
+                  </div>
+                  {dayMilestones.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="row"
+                      onClick={() => onOpenMilestone(m)}
+                    >
+                      <div className="row-main">
+                        <span className="row-title line" style={{ gap: 6 }}>
+                          <Flag size={13} aria-hidden="true" />
+                          {m.title}
+                        </span>
+                        <small>{t('Hito', 'Milestone')} · {t(MILESTONE_STATUS_LABEL[m.status], MILESTONE_EN[m.status])}</small>
+                      </div>
+                    </button>
+                  ))}
+                  {dayTasks.map((task) => {
+                    const project = projects.find((item) => item.id === task.project_id);
+                    const done = task.status === 'hecho';
+                    return (
+                      <div key={task.id} className="row">
+                        <button
+                          type="button"
+                          className={`pm-check ${done ? 'is-done' : ''}`}
+                          onClick={() => onToggleTask(task)}
+                          aria-label={done ? t('Reabrir', 'Reopen') : t('Marcar hecha', 'Mark as done')}
+                        >
+                          {done && <Check size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="row-main"
+                          style={{ background: 'transparent', border: 0, textAlign: 'left', cursor: 'pointer', padding: 0 }}
+                          onClick={() => onOpenTask(task)}
+                        >
+                          <span className="row-title" style={done ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>
+                            {task.title}
+                          </span>
+                          <small>
+                            {project?.name || t('Sin proyecto', 'No project')} · {memberNames(members, task) || t('Sin responsable', 'Unassigned')}
+                          </small>
+                        </button>
+                        <small>{t(STATUS_LABEL[task.status], STATUS_EN[task.status])}</small>
+                      </div>
+                    );
+                  })}
+                </section>
+              );
+            })
+          )}
+        </div>
+      ) : (
       <div className="pm-calendar-grid">
         {WEEKDAYS.map((day) => (
           <div key={day.es} className="pm-calendar-weekday">
@@ -380,6 +479,7 @@ export default function CalendarView({
           );
         })}
       </div>
+      )}
 
       {milestones.length > 0 && (
         <div className="pm-undated">

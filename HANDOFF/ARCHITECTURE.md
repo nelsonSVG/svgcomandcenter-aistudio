@@ -13,7 +13,11 @@
 | `src/main.tsx`, `src/style.css` | Carcasa de prueba, editor y navegación. Mapear a `AdminShell`, Inicio y las páginas del área, no copiar la raíz de Vite. |
 | `src/Colibri.tsx` | Prototipo de recorrido, no el chat original. Trasladar UX a `src/components/ColibriPanel.tsx` y `/admin/colibri` conservando la API real. |
 | `src/Finance.tsx` | Adaptador para las vistas de resumen, caja, factura y entradas. En el producto los abonos se gestionan en `/admin/billing/invoices`. |
-| `src/demo.ts` | Datos, perfiles y operaciones de prueba. Nunca llevar al producto. |
+| `src/lib/workspaceLogic.ts` | Lógica pura testeada (`projectProgress` con `null`, orden por intervención, `accountBalanceCop`, `invoicesTotals`, `buildGlobalSearchResults` acotado por `profile.finance`, `calculateGmf`, `computeFinancialHealth`, `buildHealthPulseSeries`, `buildNotifications`, `parseExpenseFromPrompt`, `deriveThreadTitle`, plurales). Trasladar reglas útiles con autorización real de servidor. |
+| `src/views/{HomeView,ProjectsView,ProjectDetailView,ClientsView,QuotesView,StudioView,AccountView}.tsx` | Vistas modulares del laboratorio (Inicio con curvas suaves `AreaChart` y pulso financiero estilo electrocardiograma, Proyectos con Kanban drag-and-drop, ficha ejecutiva con flujo real de 5 pasos y Brief/memoria editable, Clientes/Oportunidades con follow-ups editables, Cotizaciones, Estudio con tarjetas visuales del equipo y `Sitio público y analíticas`, y `AccountView` para perfil, foto local, proveedores IA sin claves en UI, prompt económico e instalación PWA). |
+| `src/hooks/usePWAInstall.ts` | Hooks locales `usePWAInstall` y `useOnlineStatus` conectados a `public/manifest.webmanifest` y `public/sw.js`. |
+| `src/lib/exportUtils.ts` | Exportación real offline: `downloadExcelCsv` (UTF-8 BOM con `;`) y `downloadCalendarIcs` (`.ics` compatible con Google/Apple Calendar). |
+| `src/demo.ts` | Datos, perfiles, cuentas `4×1000`, clientes, memorias de proyecto (`initialProjectMemories`), hilos de chat, memorias de Colibrí, catálogo `AI_PROVIDERS` y operaciones de prueba. Nunca llevar al producto. |
 
 Editar interfaz en componentes, layout, estilos, microcopy y pruebas. No cambiar las reglas de cálculo o permisos para acomodar una vista. Conservar los assets de `public/` sin recomponer. Origen de iconos y fuentes: `public/` de la revisión citada.
 

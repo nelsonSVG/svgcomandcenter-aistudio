@@ -43,7 +43,7 @@ export function ProjectsMatrixView({
         const pTasks = tasks.filter((item) => item.project_id === project.id);
         const done = pTasks.filter((item) => item.status === 'hecho').length;
         const open = pTasks.length - done;
-        const pct = pTasks.length ? Math.round((done / pTasks.length) * 100) : 0;
+        const pct = pTasks.length ? Math.round((done / pTasks.length) * 100) : null;
 
         return (
           <section key={project.id} className="pm-panel">
@@ -78,11 +78,12 @@ export function ProjectsMatrixView({
             </header>
 
             <div className="pm-load-bar" style={{ marginBottom: '10px' }}>
-              <span style={{ width: `${pct}%`, background: project.color || 'var(--acc)' }} />
+              <span style={{ width: `${pct ?? 0}%`, background: project.color || 'var(--acc)' }} />
             </div>
             <p className="pm-muted" style={{ marginBottom: '8px' }}>
-              {t(`${open} abiertas`, `${open} open`)} ·{' '}
-              {t(`${done} hechas`, `${done} done`)} ({pct}%)
+              {pct === null
+                ? t('Sin tareas registradas', 'No tasks yet')
+                : `${t(`${open} ${open === 1 ? 'abierta' : 'abiertas'}`, `${open} open`)} · ${t(`${done} ${done === 1 ? 'hecha' : 'hechas'}`, `${done} done`)} (${pct}%)`}
             </p>
 
             <div className="pm-mytasks">

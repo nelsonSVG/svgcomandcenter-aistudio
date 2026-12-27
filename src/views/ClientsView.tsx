@@ -1,0 +1,277 @@
+// Origen: AI Studio · Gemini · 2026-12-27 · clientes editables, oportunidades y cola de follow-ups automáticos (WhatsApp / correo)
+import { useState } from 'react';
+import {
+  ArrowUpRight,
+  BellRing,
+  Mail,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import { useAdminI18n } from '@/app/admin/adminI18n';
+import type { PmProject } from '@/app/admin/board/pm-types';
+import { date, type ClientRecord, type Opportunity, type QuoteItem } from '@/demo';
+import { projectProgress } from '@/lib/workspaceLogic';
+
+export function ClientsView({
+  projects,
+  tasks,
+  quotes,
+  clients,
+  onChangeClients,
+  opportunities,
+  onAddOpportunity,
+}: {
+  projects: PmProject[];
+  tasks: import('@/app/admin/board/pm-types').PmTask[];
+  quotes: QuoteItem[];
+  clients: ClientRecord[];
+  onChangeClients: (next: ClientRecord[]) => void;
+  opportunities: Opportunity[];
+  onAddOpportunity: (opp: Opportunity) => void;
+}) {
+  const { t } = useAdminI18n();
+  const today = date();
+  const [search, setSearch] = useState('');
+  const [view, setView] = useState<'all' | 'clients' | 'opportunities'>('all');
+  const [creatingOpp, setCreatingOpp] = useState(false);
+  const [editingClient, setEditingClient] = useState<ClientRecord | null>(null);
+  const [followUpNotice, setFollowUpNotice] = useState('');
+
+  // Opp form
+  const [clientName, setClientName] = useState('');
+  const [oppTitle, setOppTitle] = useState('');
+  const [oppNote, setOppNote] = useState('');
+
+  const q = search.trim().toLowerCase();
+  const visibleClients = clients.filter(
+    (c) => !q || c.name.toLowerCase().includes(q) || c.contactName.toLowerCase().includes(q),
+  );
+  const visibleOpps = opportunities.filter(
+    (o) => !q || o.client_name.toLowerCase().includes(q) || o.title.toLowerCase().includes(q),
+  );
+
+  return (
+    <div className="stack">
+      {followUpNotice && (
+        <div className="callout ok" role="status">
+          <BellRing size={16} />
+          <span>{followUpNotice}</span>
+        </div>
+      )}
+
+      <div className="filter-bar">
+        <label className="search-field">
+          <span className="line" style={{ gap: 6 }}>
+            <Search size={14} /> {t('Buscar cliente o prospecto', 'Search client or prospect')}
+          </span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Ej. Taller Nimbo, Cauce...', 'E.g. Taller Nimbo, Cauce...')} />
+        </label>
+
+        <div className="segmented" role="group">
+          <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>{t('Todos', 'All')}</button>
+          <button type="button" aria-pressed={view === 'clients'} onClick={() => setView('clients')}>{t(`Clientes (${clients.length})`, `Clients (${clients.length})`)}</button>
+          <button type="button" aria-pressed={view === 'opportunities'} onClick={() => setView('opportunities')}>{t(`Oportunidades (${opportunities.length})`, `Opportunities (${opportunities.length})`)}</button>
+        </div>
+
+        <button type="button" className="btn primary" onClick={() => setCreatingOpp((v) => !v)}>
+          <Plus size={15} /> {t('Registrar oportunidad', 'Add opportunity')}
+        </button>
+      </div>
+
+      {creatingOpp && (
+        <form
+          className="panel stack-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!clientName.trim() || !oppTitle.trim()) return;
+            onAddOpportunity({
+              id: `op-${Date.now()}`,
+              client_name: clientName.trim(),
+              title: oppTitle.trim(),
+              stage: 'prospecto',
+              note: oppNote.trim() || t('Sin factura emitida.', 'No invoice issued.'),
+              created_at: today,
+            });
+            setClientName('');
+            setOppTitle('');
+            setOppNote('');
+            setCreatingOpp(false);
+          }}
+        >
+          <h3>{t('Nueva oportunidad comercial (sin facturar)', 'New commercial opportunity (uninvoiced)')}</h3>
+          <div className="dialog-grid-2">
+            <label>
+              {t('Empresa / cliente', 'Company / client')}
+              <input required value={clientName} onChange={(e) => setClientName(e.target.value)} />
+            </label>
+            <label>
+              {t('Título de la oportunidad', 'Opportunity title')}
+              <input required value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} />
+            </label>
+          </div>
+          <label>
+            {t('Nota', 'Note')}
+            <input value={oppNote} onChange={(e) => setOppNote(e.target.value)} />
+          </label>
+          <div className="actions">
+            <button className="btn primary">{t('Guardar oportunidad', 'Save opportunity')}</button>
+            <button type="button" className="btn ghost" onClick={() => setCreatingOpp(false)}>{t('Cancelar', 'Cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      {editingClient && (
+        <form
+          className="panel stack-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onChangeClients(clients.map((c) => (c.id === editingClient.id ? editingClient : c)));
+            setEditingClient(null);
+            setFollowUpNotice(t('Datos del cliente actualizados en la demo.', 'Client updated in demo.'));
+          }}
+        >
+          <div className="title">
+            <h3>{t('Editar cliente', 'Edit client')} · {editingClient.name}</h3>
+            <button type="button" className="btn ghost sm" onClick={() => setEditingClient(null)}><X size={14} /></button>
+          </div>
+          <div className="dialog-grid-2">
+            <label>
+              {t('Nombre comercial', 'Company name')}
+              <input required value={editingClient.name} onChange={(e) => setEditingClient({ ...editingClient, name: e.target.value })} />
+            </label>
+            <label>
+              {t('Contacto principal', 'Main contact')}
+              <input value={editingClient.contactName} onChange={(e) => setEditingClient({ ...editingClient, contactName: e.target.value })} />
+            </label>
+            <label>
+              {t('Correo', 'Email')}
+              <input type="email" value={editingClient.email} onChange={(e) => setEditingClient({ ...editingClient, email: e.target.value })} />
+            </label>
+            <label>
+              {t('WhatsApp / teléfono', 'WhatsApp / phone')}
+              <input value={editingClient.phone} onChange={(e) => setEditingClient({ ...editingClient, phone: e.target.value })} />
+            </label>
+            <label>
+              {t('Canal de follow-up', 'Follow-up channel')}
+              <select
+                value={editingClient.channel}
+                onChange={(e) => setEditingClient({ ...editingClient, channel: e.target.value as 'whatsapp' | 'email' })}
+              >
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">{t('Correo (Resend)', 'Email (Resend)')}</option>
+              </select>
+            </label>
+            <label>
+              {t('Próximo follow-up', 'Next follow-up')}
+              <input type="date" value={editingClient.nextFollowUp} onChange={(e) => setEditingClient({ ...editingClient, nextFollowUp: e.target.value })} />
+            </label>
+          </div>
+          <label>
+            {t('Nota de seguimiento', 'Follow-up note')}
+            <input value={editingClient.followUpNote} onChange={(e) => setEditingClient({ ...editingClient, followUpNote: e.target.value })} />
+          </label>
+          <div className="actions">
+            <button className="btn primary">{t('Guardar cambios', 'Save changes')}</button>
+            <button type="button" className="btn ghost" onClick={() => setEditingClient(null)}>{t('Cancelar', 'Cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      {(view === 'all' || view === 'clients') &&
+        visibleClients.map((cli) => {
+          const cliProjects = projects.filter((p) => p.client_name === cli.name);
+          const cliQuotes = quotes.filter((qt) => cliProjects.some((p) => p.id === qt.project));
+          const dueNow = cli.nextFollowUp <= today;
+
+          return (
+            <section className="panel stack-sm" key={cli.id}>
+              <div className="panel-head">
+                <div>
+                  <span className="panel-eyebrow">{t('Cliente activo', 'Active client')}</span>
+                  <h2>{cli.name}</h2>
+                  <small>{cli.contactName} · {cli.email} · {cli.phone}</small>
+                </div>
+                <div className="actions">
+                  <button type="button" className="btn sm" onClick={() => setEditingClient(cli)}>
+                    <Pencil size={13} /> {t('Editar', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() =>
+                      setFollowUpNotice(
+                        t(
+                          `Recordatorio de follow-up preparado para ${cli.name} vía ${cli.channel === 'whatsapp' ? 'WhatsApp API' : 'Resend'} (sin envío real).`,
+                          `Follow-up reminder queued for ${cli.name} via ${cli.channel === 'whatsapp' ? 'WhatsApp API' : 'Resend'} (no real sending).`,
+                        ),
+                      )
+                    }
+                  >
+                    {cli.channel === 'whatsapp' ? <MessageCircle size={13} /> : <Mail size={13} />}
+                    {t('Simular follow-up', 'Simulate follow-up')}
+                  </button>
+                  <a className="btn sm" href="#quotes">
+                    {t(`Cotizaciones (${cliQuotes.length})`, `Quotes (${cliQuotes.length})`)} <ArrowUpRight size={13} />
+                  </a>
+                </div>
+              </div>
+
+              <div className={`callout ${dueNow ? 'warn' : ''}`}>
+                <BellRing size={15} />
+                <div className="row-main">
+                  <strong>{t('Próximo seguimiento', 'Next follow-up')}: {cli.nextFollowUp} {dueNow ? `· ${t('Hoy / Pendiente', 'Due now')}` : ''}</strong>
+                  <small>{cli.followUpNote}</small>
+                </div>
+              </div>
+
+              {cliProjects.map((p) => {
+                const prog = projectProgress(tasks, p.id, today);
+                return (
+                  <a className="row" href={`#projects/${p.id}`} key={p.id}>
+                    <div className="row-main">
+                      <span className="row-title">{p.name}</span>
+                      <small>{p.description}</small>
+                    </div>
+                    <div className="end tabular">
+                      <span>{prog.pct === null ? t('Sin tareas', 'No tasks') : `${prog.done}/${prog.total}`}</span>
+                      <small>{prog.pct === null ? '—' : `${prog.pct}%`}</small>
+                    </div>
+                  </a>
+                );
+              })}
+            </section>
+          );
+        })}
+
+      {(view === 'all' || view === 'opportunities') && (
+        <section className="panel stack-sm">
+          <div className="panel-head">
+            <div>
+              <h2>{t('Oportunidades en embudo', 'Pipeline opportunities')}</h2>
+              <small>{t('Registrar una oportunidad nunca emite factura ni genera ingreso.', 'Adding an opportunity never issues an invoice or revenue.')}</small>
+            </div>
+          </div>
+          {visibleOpps.length === 0 ? (
+            <small>{t('No hay oportunidades que coincidan.', 'No matching opportunities.')}</small>
+          ) : (
+            visibleOpps.map((o) => (
+              <div key={o.id} className="row">
+                <div className="row-main">
+                  <span className="row-title">{o.client_name} · {o.title}</span>
+                  <small>{o.note}</small>
+                </div>
+                <div className="end">
+                  <span className="state-info">{o.stage}</span>
+                  <small className="tabular">{o.created_at}</small>
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

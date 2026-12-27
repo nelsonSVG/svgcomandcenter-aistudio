@@ -1,10 +1,12 @@
 // Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · adaptación de SVG OS a113690
 // Origen: ZCode · cheaper-inference/muse-ember-1.1 · razonamiento: no registrado · 2026-12-23 · sesión workflow "UI de finanzas y editores" · continúa docs/finance-crm-map.md
+// Evolución: AI Studio · Gemini · 2026-12-27 · tokens semánticos claro/oscuro y singular/plural correcto
 'use client';
 
 import { AlertTriangle, HandCoins, ReceiptText, Scale, Wallet } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
 import type { FinanceSummary } from '@/lib/financeTypes';
+import { plural } from '@/lib/workspaceLogic';
 import { formatCop } from '../lib/financeUi';
 
 interface Props {
@@ -14,7 +16,7 @@ interface Props {
 }
 
 /**
- * KPIs de finanzas: todo sale del resumen de la API, nunca de cifras escritas a mano.
+ * KPIs de finanzas: todo sale del resumen calculado, nunca de cifras escritas a mano.
  * Los ingresos de cliente no son una entrada manual: se muestran solo como referencia del ledger.
  */
 export default function FinanceKpis({ summary, netReceivedLabel }: Props) {
@@ -25,7 +27,12 @@ export default function FinanceKpis({ summary, netReceivedLabel }: Props) {
       icon: ReceiptText,
       label: t('Gasto operativo', 'Operating expense'),
       value: summary ? formatCop(summary.gastoCop) : '-',
-      hint: summary ? t(`${summary.count} movimientos`, `${summary.count} entries`) : '',
+      hint: summary
+        ? t(
+            plural(summary.count, 'movimiento activo', 'movimientos activos'),
+            plural(summary.count, 'active entry', 'active entries'),
+          )
+        : '',
     },
     {
       icon: HandCoins,
@@ -43,39 +50,49 @@ export default function FinanceKpis({ summary, netReceivedLabel }: Props) {
       icon: Wallet,
       label: t('Reembolsos registrados', 'Reimbursements recorded'),
       value: summary ? formatCop(summary.reembolsoCop) : '-',
-      hint: t('No suman como gasto operativo', 'They do not count as operating expense'),
+      hint: t('No suman como gasto operativo', 'Do not count as operating expense'),
     },
   ];
 
   return (
-    <section aria-label={t('Indicadores de finanzas', 'Finance indicators')} className="mb-6">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label={t('Indicadores de finanzas', 'Finance indicators')} className="stack-sm">
+      <div className="kpi-grid-4">
         {cards.map((card) => (
-          <div key={card.label} className="rounded-2xl border border-white/10 bg-[#0e0e10] p-4">
-            <div className="flex items-center gap-2 text-[11px] font-syne font-bold uppercase tracking-[0.14em] text-zinc-400">
-              <card.icon size={14} strokeWidth={2} className="text-[#1f6bff]" />
+          <div key={card.label} className="kpi-card">
+            <div className="panel-eyebrow line" style={{ gap: 7 }}>
+              <card.icon size={14} strokeWidth={2} aria-hidden="true" style={{ color: 'var(--acc)' }} />
               {card.label}
             </div>
-            <p className="mt-2 font-syne text-xl font-bold text-white">{card.value}</p>
-            {card.hint ? <p className="mt-1 text-xs text-zinc-500">{card.hint}</p> : null}
+            <p className="kpi-value tabular">{card.value}</p>
+            {card.hint ? <p className="kpi-meta">{card.hint}</p> : null}
           </div>
         ))}
       </div>
       {summary && summary.sinConvertirCount > 0 ? (
-        <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
-          <AlertTriangle size={14} strokeWidth={2} className="mt-0.5 shrink-0" />
+        <div className="callout warn" role="note">
+          <AlertTriangle size={15} strokeWidth={2} aria-hidden="true" style={{ marginTop: 2 }} />
           <span>
-            {t(
-              `${summary.sinConvertirCount} movimientos en otra moneda están sin convertir y no suman en los totales. Revisa la tasa (TRM) de cada uno.`,
-              `${summary.sinConvertirCount} entries in another currency are not converted and do not add to the totals. Check each one's rate (TRM).`,
-            )}
+            {summary.sinConvertirCount === 1
+              ? t(
+                  '1 movimiento en otra moneda está sin convertir y no suma en los totales. Revisa su tasa (TRM) en Movimientos.',
+                  '1 entry in another currency is unconverted and excluded from totals. Check its rate (TRM) in Entries.',
+                )
+              : t(
+                  `${summary.sinConvertirCount} movimientos en otra moneda están sin convertir y no suman en los totales. Revisa la tasa (TRM) de cada uno.`,
+                  `${summary.sinConvertirCount} entries in another currency are unconverted and excluded from totals. Check each rate (TRM).`,
+                )}
           </span>
-        </p>
+        </div>
       ) : null}
       {netReceivedLabel ? (
-        <p className="mt-2 text-xs text-zinc-500">
-          {t('Recibido de clientes (ledger de facturas, solo lectura):', 'Received from clients (invoice ledger, read only):')}{' '}
-          <span className="font-semibold text-zinc-300">{netReceivedLabel}</span>
+        <p className="kpi-meta">
+          {t(
+            'Recibido de clientes (ledger de cobros, solo lectura):',
+            'Received from clients (receivables ledger, read only):',
+          )}{' '}
+          <strong className="tabular" style={{ color: 'var(--txt)' }}>
+            {netReceivedLabel}
+          </strong>
         </p>
       ) : null}
     </section>
