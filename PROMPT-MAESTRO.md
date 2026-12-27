@@ -1,6 +1,8 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde SVG OS a113690 -->
 # Encargo para Google AI Studio: SVG Command Center
 
+Antes de editar lee `INTEGRACION-SVG/README.md`, `PANTALLAS.md`, `CONTRATOS.md` y `ESTADO.md` de esa carpeta. Completa una copia de `INTEGRACION-SVG/ENTREGA.md` al terminar cada iteración. El diseño aprobado en este laboratorio es la referencia exacta de SVG, no una sugerencia.
+
 Actúa como responsable de diseño de producto empresarial, investigación de uso, arquitectura de información, accesibilidad e ingeniería frontend. Trabaja sobre esta aplicación importada. Quiero que la recorras, decidas, implementes y compruebes los cambios. No me devuelvas solo una auditoría, una lista de recomendaciones, un tablero estático ni una nueva aplicación de ejemplo.
 
 ## El resultado que importa

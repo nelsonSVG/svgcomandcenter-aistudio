@@ -2,6 +2,8 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde SVG OS a113690 -->
 # SVG Command Center | Laboratorio de producto
 
+**Primero lee [INTEGRACION-SVG/README.md](INTEGRACION-SVG/README.md).** El diseño aprobado aquí manda. Cada iteración se entrega por pantalla con contratos y pruebas.
+
 Vista de prueba independiente para iterar con Gemini. La aplicación incluye componentes del panel de SVG Visual y adaptadores nuevos. No es un clon de producción. Aquí no hay conexión a cuentas reales, base de datos, servicios de IA ni despliegue. No necesita variables de entorno. No escribas datos reales en la demo.
 
 ## Empezar en Google AI Studio
