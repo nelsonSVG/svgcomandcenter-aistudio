@@ -1,5 +1,6 @@
 {
-  "name": "SVG Command Center",
-  "description": "Laboratorio privado de UX de SVG OS con datos sintéticos y flujos de proyectos, comercial, finanzas y Colibrí.",
-  "requestFramePermissions": []
+  "name": "Empty Project",
+  "description": "A blank starter project ready to build on.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
