@@ -1,0 +1,44 @@
+Origen,Recurso,Campos de lectura observados (parcial),Uso en el laboratorio
+Código SVG,agent_db_log,Reservado,Solo simular estado
+Código SVG,attachments,file_name,Solo ejemplos sintéticos
+Código SVG,audit_log,Reservado,Solo simular estado
+Código SVG,clients,"client_id, company_name, email, id, language_preference, name",Solo ejemplos sintéticos
+Código SVG,colibri_messages,"content, created_at, group_ref, id, member_id, role, source",Solo ejemplos sintéticos
+Código SVG,colibri_proposals,"entity_hash, entity_ref, entity_updated_at, expires_at, id, kind, member_id, payload, source, status",Solo ejemplos sintéticos
+Código SVG,finance_account_balances,"account_id, balance, balance_at, currency, source",Solo ejemplos sintéticos
+Código SVG,finance_accounts,"currency, id, is_active, label, member_id",Solo ejemplos sintéticos
+Código SVG,finance_entries,"amount, amount_cop, archived_at, concept, created_at, currency, dedupe_discriminator, entry_date, id, kind, member_id, paid_by, project_id, proof_url, reference, reimbursed_at",Solo ejemplos sintéticos
+Código SVG,instagram_config,Reservado,Solo simular estado
+Código SVG,invoice_balances,"amount_paid, balance_due, currency, id, invoice_number, total",Solo ejemplos sintéticos
+Código SVG,invoice_events,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,invoice_items,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,invoice_payments,"amount, currency, invoice_id, paid_at",Solo ejemplos sintéticos
+Código SVG,invoice_sequences,"next_number, prefix",Solo ejemplos sintéticos
+Código SVG,invoices,"client_id, created_at, currency, doc_type, due_date, id, invoice_number, is_test, issue_date, issuer_key, project_id, status, total, trm_used, updated_at",Solo ejemplos sintéticos
+Código SVG,leads,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_activity,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_ai_keys,Reservado,Solo simular estado
+Código SVG,pm_comments,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_meetings,"date, id, project_id, title",Solo ejemplos sintéticos
+Código SVG,pm_members,"active, avatar_url, calendar_token, color, email, full_name, id, initials, locale, name, role, user_id, whatsapp",Solo ejemplos sintéticos
+Código SVG,pm_milestones,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_notes,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_notifications,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,pm_projects,"brands, client_id, client_name, color, contract_amount, contract_currency, external_key, id, name, stage, updated_at",Solo ejemplos sintéticos
+Código SVG,pm_quote_pages,"css, html, id, quote_id, slug, status, title",Solo ejemplos sintéticos
+Código SVG,pm_tasks,"blocked_by, detail, due, estimate_hours, id, priority, project_id, status, title",Solo ejemplos sintéticos
+Código SVG,pm_time_entries,"entry_date, id, minutes, project_id, source, task_id",Solo ejemplos sintéticos
+Código SVG,project_team,"id, member_id, participation_pct, project_id, reserve_pct",Solo ejemplos sintéticos
+Código SVG,projects,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,quote_items,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,quote_options,id,Solo ejemplos sintéticos
+Código SVG,quote_signings,"client_url, status, updated_at",Solo ejemplos sintéticos
+Código SVG,quotes,"client_id, created_at, currency, id, issue_date, language, project_name, quote_number, status, total, total_price, valid_until",Solo ejemplos sintéticos
+Código SVG,services,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,team_access_codes,Reservado,Solo simular estado
+Código SVG,telegram_group_members,"can_approve, group_id, id",Solo ejemplos sintéticos
+Código SVG,telegram_groups,"brand, chat_id, client_id, id, is_active, kind",Solo ejemplos sintéticos
+Código SVG,telegram_topics,"group_id, id, project_id, skill, thread_id",Solo ejemplos sintéticos
+Código SVG,testimonials,Sin proyección simple,Solo ejemplos sintéticos
+Código SVG,transfer_reviews,Sin proyección simple,Solo ejemplos sintéticos
+Servicio SVG,/api/admin/signatures,"me, signatures[].{key,name,role,email,phone,whatsappUrl,html,preview,plain}","C4a: directorio, copiar y previsualizar"

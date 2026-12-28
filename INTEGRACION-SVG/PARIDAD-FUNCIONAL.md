@@ -1,6 +1,8 @@
 <!-- Origen: AI Studio · Gemini · 2026-12-27 · auditoría real de paridad contra RECORRIDOS-REALES.md -->
 # Matriz de paridad funcional
 
+Corrección posterior al corte `8d53a33`: la fila C4 histórica no cubre el directorio de firmas del equipo. C4a ausente, C4b simulado. Ver [contratos y cobertura de las 28 rutas](COBERTURA-OFICIAL.md) antes de actualizar la matriz.
+
 Auditoría realizada el **2026-12-27** sobre el laboratorio local `nelsonSVG/svgcomandcenter-aistudio` (**base Git no visible** en este entorno). Los datos son **100% sintéticos** (`Datos ficticios`). Ningún flujo ejecuta escrituras contra Supabase, OAuth, pasarelas de IA, correo ni DocuSeal.
 
 Estados posibles en laboratorio: `conservado`, `mejorado`, `nuevo`, `parcial`, `ausente`, `no aplica`.

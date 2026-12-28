@@ -1,6 +1,8 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde SVG OS a113690 -->
 # Sesiones
 
+2026-12-27: inventario del panel en `INTEGRACION-SVG/COBERTURA-OFICIAL.md`. C4 separado en directorio de correo y contrato. Pendientes implementación del directorio en el laboratorio y pruebas por recorrido. Solo documentación.
+
 2026-12-27: añadidos `INTEGRACION-SVG/EMPEZAR.md`, `RECORRIDOS-REALES.md` y `PARIDAD-FUNCIONAL.md` sobre `264a2a0`. El inventario describe la referencia oficial. Queda por contrastar con la versión abierta en AI Studio, incluidas las ediciones que todavía no hayan llegado a GitHub. Sin cambios de aplicación.
 
 2026-12-27: `INTEGRACION-SVG/` documenta el contrato de entrega de diseño para `7df5bd6`. Revisión parcial en el producto, sin aceptación global. Sin conexión a datos reales ni cambios de interfaz en este paso.

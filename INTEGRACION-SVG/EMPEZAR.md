@@ -1,9 +1,13 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde SVG OS a113690 -->
 # Encargo para AI Studio: continuar SVG OS sin perder funciones
 
+Primero lee [Cobertura oficial](COBERTURA-OFICIAL.md). Reabre C4 como C4a y C4b. Implementa el directorio de firmas de correo antes de cerrar C4a. Contrasta las 28 rutas con la matriz y documenta cada ausencia, incluso si ya existe una opción con nombre parecido.
+
 Trabaja sobre la aplicación abierta, no sobre una plantilla nueva. SVG Visual es la primera empresa usuaria. Separa configuración de empresa y núcleo reutilizable. El diseño aprobado en este laboratorio manda: el integrador de `nelsonSVG/svgwebsite` debe trasladar los componentes, estilos, navegación, estados e interacciones sin reinterpretarlos. El producto oficial conserva identidad, permisos, operaciones, cálculos y persistencia.
 
 ## 1. Antes de editar
+
+Consulta [CATALOGO-DATOS.csv](CATALOGO-DATOS.csv) directamente o impórtalo en Google Sheets como UTF-8 separado por comas. Fuente: análisis estático de `svgwebsite` a113690 con cambios locales, 2026-12-27. Solo incluye referencias literales `.from()` y columnas de consultas simples. No es el esquema completo de Supabase: puede incluir vistas, almacenamiento o referencias antiguas. No inferir tipos, permisos, relaciones ni campos ausentes de una consulta `*`. Contrasta con CONTRATOS.md. No hay registros de producción. El directorio de firmas es un servicio independiente.
 
 Si hay cambios locales sin sincronizar, conserva una copia antes de cualquier Pull. No hagas reset, sobrescritura, publicación ni sincronización automática. Registra la revisión que realmente ves o «base no visible». El último commit de documentación no es necesariamente el último cambio de diseño.
 
