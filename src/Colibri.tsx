@@ -68,6 +68,7 @@ import {
   selectOptimalModel,
   sortTasksByIntervention,
   unconvertedEntries,
+  validateAttachmentMeta,
   type InvoiceLike,
 } from './lib/workspaceLogic';
 
@@ -175,7 +176,9 @@ export function Colibri({
   const { t, lang } = useAdminI18n();
   const today = date();
   const es = lang === 'es';
-  const [composer, setComposer] = useState('');
+  const [draftsByThread, setDraftsByThread] = useState<Record<string, string>>({});
+  const [attachmentError, setAttachmentError] = useState('');
+  const [excelSheets, setExcelSheets] = useState<Record<string, string>>({});
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
@@ -208,6 +211,11 @@ export function Colibri({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const activeThread = threads.find((th) => th.id === activeThreadId) ?? threads[0];
+  const composer = activeThread ? (draftsByThread[activeThread.id] ?? '') : '';
+  const setComposer = (next: string) => {
+    if (!activeThread) return;
+    setDraftsByThread((prev) => ({ ...prev, [activeThread.id]: next }));
+  };
   const providerSpec = AI_PROVIDERS.find((p) => p.id === memberSettings.providerId) ?? AI_PROVIDERS[0];
   const autoOptimal = memberSettings.autoOptimalModel ?? true;
   const activeModelObj = providerSpec.models.find((m) => m.id === memberSettings.modelId) ?? providerSpec.models[0];
@@ -606,8 +614,19 @@ export function Colibri({
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    setAttachmentError('');
     const added: ChatAttachment[] = [];
+    const errors: string[] = [];
     for (const file of Array.from(files).slice(0, 4)) {
+      const check = validateAttachmentMeta(file.name, file.size);
+      if (!check.ok) {
+        errors.push(
+          check.reason === 'empty'
+            ? t(`${file.name}: archivo vacío (0 B).`, `${file.name}: empty file (0 B).`)
+            : t(`${file.name}: supera el límite de 3 MB.`, `${file.name}: exceeds 3 MB limit.`),
+        );
+        continue;
+      }
       const kind = classifyFile(file);
       let previewText: string | undefined;
       if (kind === 'markdown' || (kind === 'excel' && file.name.toLowerCase().endsWith('.csv'))) {
@@ -618,8 +637,12 @@ export function Colibri({
           previewText = undefined;
         }
       }
+      const attId = `att-${Date.now()}-${Math.random()}`;
+      if (kind === 'excel') {
+        setExcelSheets((prev) => ({ ...prev, [attId]: 'Hoja 1' }));
+      }
       added.push({
-        id: `att-${Date.now()}-${Math.random()}`,
+        id: attId,
         name: file.name,
         kind,
         sizeLabel: file.size > 1024 * 1024 ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`,
@@ -627,7 +650,8 @@ export function Colibri({
         previewText,
       });
     }
-    setPendingAttachments((prev) => [...prev, ...added]);
+    if (errors.length > 0) setAttachmentError(errors.join(' '));
+    if (added.length > 0) setPendingAttachments((prev) => [...prev, ...added]);
   };
 
   const toggleRecording = async () => {
@@ -1298,10 +1322,15 @@ export function Colibri({
           <div className="chat-context-strip-text">
             <strong>{providerSpec.name} · {activeModelLabel}</strong>
             <span>
-              {t(
-                `TRM ref.: ${formatCop(trmUsd)} COP/USD · Modo local sin claves`,
-                `FX ref.: ${formatCop(trmUsd)} COP/USD · Local mode`,
-              )}
+              {contextLabel
+                ? t(
+                    `Contexto solo lectura: ${contextLabel} · TRM ref.: ${formatCop(trmUsd)} COP/USD`,
+                    `Read-only context: ${contextLabel} · FX ref.: ${formatCop(trmUsd)} COP/USD`,
+                  )
+                : t(
+                    `TRM ref.: ${formatCop(trmUsd)} COP/USD · Modo local sin claves`,
+                    `FX ref.: ${formatCop(trmUsd)} COP/USD · Local mode`,
+                  )}
             </span>
           </div>
           <button
@@ -1438,11 +1467,29 @@ export function Colibri({
         {quickButtons}
 
         <div className="chat-composer-box">
+          {attachmentError && (
+            <div className="callout danger" role="alert" style={{ padding: '6px 10px', fontSize: 11.5 }}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{attachmentError}</span>
+            </div>
+          )}
+
           {pendingAttachments.length > 0 && (
             <div className="chat-composer-attachments">
               {pendingAttachments.map((att) => (
-                <span key={att.id} className="tag-chip info">
-                  {att.name}
+                <span key={att.id} className="tag-chip info" style={{ gap: 6 }}>
+                  {att.name} ({att.sizeLabel})
+                  {att.kind === 'excel' && (
+                    <select
+                      aria-label={t(`Hoja de ${att.name}`, `Sheet for ${att.name}`)}
+                      value={excelSheets[att.id] ?? 'Hoja 1'}
+                      onChange={(e) => setExcelSheets((prev) => ({ ...prev, [att.id]: e.target.value }))}
+                      style={{ minHeight: 22, padding: '0 4px', fontSize: 10.5 }}
+                    >
+                      <option value="Hoja 1">Hoja 1 (sim.)</option>
+                      <option value="Hoja 2">Hoja 2 (sim.)</option>
+                    </select>
+                  )}
                   <button
                     type="button"
                     style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, color: 'inherit' }}

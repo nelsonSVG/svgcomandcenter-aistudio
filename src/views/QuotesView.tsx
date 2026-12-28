@@ -21,7 +21,10 @@ import {
   CLIENT_REFERENCE_PROPOSALS,
   SELVA_CARE_PLANS,
   TARIFARIO_CONFIG,
+  date,
+  initialContracts,
   quotes as initialQuotes,
+  type ContractSignatureRecord,
   type QuoteItem,
   type QuoteMode,
   type QuoteStatus,
@@ -47,6 +50,26 @@ export function QuotesView({
   const [modeFilter, setModeFilter] = useState('');
   const [preview, setPreview] = useState<QuoteItem | null>(null);
   const [notice, setNotice] = useState('');
+
+  // C2: Create new quote
+  const [showNewQuote, setShowNewQuote] = useState(false);
+  const [nqName, setNqName] = useState('');
+  const [nqProject, setNqProject] = useState(projects[0]?.id ?? 'atlas');
+  const [nqCurrency, setNqCurrency] = useState<'COP' | 'USD'>('COP');
+  const [nqMode, setNqMode] = useState<QuoteMode>('manual');
+  const [nqSummary, setNqSummary] = useState('');
+  const [nqOptA, setNqOptA] = useState('');
+
+  // C3: ShareDocModal state
+  const [sharingQuote, setSharingQuote] = useState<QuoteItem | null>(null);
+  const [shareWhatsapp, setShareWhatsapp] = useState('');
+  const [shareEmail, setShareEmail] = useState('');
+
+  // C4: Contract Signature modal state (separate from email signatures)
+  const [contracts, setContracts] = useState<Record<string, ContractSignatureRecord>>(initialContracts);
+  const [signingQuote, setSigningQuote] = useState<QuoteItem | null>(null);
+  const [signName, setSignName] = useState('');
+  const [signEmail, setSignEmail] = useState('');
 
   // Simulador interactivo MRR SELVA Care
   const [simHosting, setSimHosting] = useState(1);
@@ -200,7 +223,88 @@ export function QuotesView({
                 <option value="assisted">{t('Asistida', 'Assisted')}</option>
               </select>
             </label>
+            <button type="button" className="btn primary sm" onClick={() => setShowNewQuote((v) => !v)}>
+              {t('+ Nueva cotización', '+ New quote')}
+            </button>
           </div>
+
+          {showNewQuote && (
+            <form
+              className="panel stack-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!nqName.trim()) return;
+                const nextId = `C-0${drafts.length + 1}`;
+                const parsedAmt = nqOptA.trim() === '' ? null : Number(nqOptA);
+                const created: QuoteItem = {
+                  id: nextId,
+                  project: nqProject,
+                  name: nqName.trim(),
+                  currency: nqCurrency,
+                  mode: nqMode,
+                  status: 'borrador',
+                  valid_until: date(15),
+                  summary: nqSummary.trim() || t('Borrador sin factura ni ingreso generado.', 'Draft with no invoice or revenue created.'),
+                  options: [
+                    {
+                      option_name: t('Propuesta base', 'Base option'),
+                      total_price: parsedAmt !== null && Number.isFinite(parsedAmt) && parsedAmt >= 0 ? parsedAmt : null,
+                      scope: nqMode === 'custom_code' ? t('Página personalizada por código', 'Custom coded page') : t('Alcance base', 'Base scope'),
+                    },
+                  ],
+                };
+                onChangeDrafts([created, ...drafts]);
+                setNqName('');
+                setNqSummary('');
+                setNqOptA('');
+                setShowNewQuote(false);
+                setNotice(t(`Cotización ${nextId} creada en borrador (sin emitir factura).`, `Quote ${nextId} created as draft (no invoice issued).`));
+              }}
+            >
+              <h3>{t('Nueva cotización (borrador)', 'New quote (draft)')}</h3>
+              <div className="dialog-grid-2">
+                <label>
+                  {t('Nombre comercial', 'Title')}
+                  <input required value={nqName} onChange={(e) => setNqName(e.target.value)} placeholder={t('Ej. Rediseño landing', 'E.g. Landing redesign')} />
+                </label>
+                <label>
+                  {t('Proyecto', 'Project')}
+                  <select value={nqProject} onChange={(e) => setNqProject(e.target.value)}>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Modalidad', 'Mode')}
+                  <select value={nqMode} onChange={(e) => setNqMode(e.target.value as QuoteMode)}>
+                    <option value="manual">{t('Manual', 'Manual')}</option>
+                    <option value="custom_code">{t('Personalizada en código', 'Custom code')}</option>
+                    <option value="assisted">{t('Asistida por Colibrí', 'Assisted by Colibrí')}</option>
+                  </select>
+                </label>
+                <label>
+                  {t('Moneda', 'Currency')}
+                  <select value={nqCurrency} onChange={(e) => setNqCurrency(e.target.value as 'COP' | 'USD')}>
+                    <option value="COP">COP</option>
+                    <option value="USD">USD</option>
+                  </select>
+                </label>
+                <label>
+                  {t('Precio inicial (vacío = Sin definir)', 'Initial price (blank = TBD)')}
+                  <input type="number" min="0" step="0.01" value={nqOptA} onChange={(e) => setNqOptA(e.target.value)} placeholder={t('Por definir', 'TBD')} />
+                </label>
+                <label>
+                  {t('Resumen', 'Summary')}
+                  <input value={nqSummary} onChange={(e) => setNqSummary(e.target.value)} placeholder={t('Alcance breve...', 'Brief scope...')} />
+                </label>
+              </div>
+              <div className="actions">
+                <button className="btn primary">{t('Guardar borrador', 'Save draft')}</button>
+                <button type="button" className="btn ghost" onClick={() => setShowNewQuote(false)}>{t('Cancelar', 'Cancel')}</button>
+              </div>
+            </form>
+          )}
 
           {visible.length === 0 ? (
             <div className="empty-state">
@@ -286,6 +390,38 @@ export function QuotesView({
                 })}
 
                 <div className="actions" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      const proj = projectMap.get(quote.project)?.name ?? quote.project;
+                      setShareWhatsapp(
+                        `Hola, te comparto la cotización ${quote.id} (${quote.name}) para ${proj}. Vigencia: ${quote.valid_until}. Enlace demo: https://cotizacion.ejemplo.local/${quote.id}`,
+                      );
+                      setShareEmail(
+                        `Asunto: Cotización ${quote.id} · ${quote.name}\n\nAdjunto el enlace para revisar las alternativas excluyentes del proyecto ${proj}. Vigencia hasta ${quote.valid_until}.`,
+                      );
+                      setSharingQuote(quote);
+                    }}
+                  >
+                    {t('Compartir (WA / Correo)', 'Share (WA / Email)')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      const existing = contracts[quote.id];
+                      setSignName(existing?.recipientName ?? '');
+                      setSignEmail(existing?.recipientEmail ?? '');
+                      setSigningQuote(quote);
+                    }}
+                  >
+                    {contracts[quote.id]?.state === 'firmado'
+                      ? t('Contrato firmado', 'Contract signed')
+                      : contracts[quote.id]?.state === 'pendiente_firma'
+                        ? t('Firma pendiente', 'Signature pending')
+                        : t('Solicitar firma', 'Request signature')}
+                  </button>
                   <button
                     type="button"
                     className="btn sm"
@@ -445,11 +581,11 @@ export function QuotesView({
               </div>
               <div className="row">
                 <span>{t('MRR bruto estimado', 'Estimated gross MRR')}</span>
-                <strong className="tabular">${formatCop(simMrrUsd)} USD ({formatCop(simMrrUsd * trmUsd)} COP)</strong>
+                <strong className="tabular">{formatCop(simMrrUsd)} USD ({formatCop(simMrrUsd * trmUsd)} COP)</strong>
               </div>
               <div className="row">
                 <span>{t('Tope IA reservado + Vercel Pro', 'Reserved AI caps + Vercel Pro')}</span>
-                <span className="tabular state-warn">- ${formatCop(simAiBudgetUsd + simVercelProUsd)} USD</span>
+                <span className="tabular state-warn">- {formatCop(simAiBudgetUsd + simVercelProUsd)} USD</span>
               </div>
               <div className="row">
                 <span>{t('Bolsa total de soporte mensual', 'Total monthly support pool')}</span>
@@ -458,7 +594,7 @@ export function QuotesView({
               <div className="callout ok" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong>{t('Margen antes de horas', 'Margin before labor')}</strong>
                 <strong className="tabular" style={{ fontSize: 16 }}>
-                  ${formatCop(simNetBeforeHoursUsd)} USD ({formatCop(simNetBeforeHoursUsd * trmUsd)} COP)
+                  {formatCop(simNetBeforeHoursUsd)} USD ({formatCop(simNetBeforeHoursUsd * trmUsd)} COP)
                 </strong>
               </div>
             </section>
@@ -566,6 +702,182 @@ export function QuotesView({
                 'The client chooses a single option. Values are never summed together.',
               )}
             </small>
+          </div>
+        </div>
+      )}
+
+      {/* C3: ShareDocModal (WhatsApp and Email separate; closing never changes status) */}
+      {sharingQuote && (
+        <div
+          className="colibri-backdrop"
+          style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setSharingQuote(null)}
+        >
+          <div
+            className="panel stack-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Compartir documento', 'Share document')}
+            style={{ width: 'min(620px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="title">
+              <div>
+                <span className="panel-eyebrow">{t('C3 · Sin envío externo real', 'C3 · No real external sending')}</span>
+                <h2>{t('Compartir', 'Share')} · {sharingQuote.id}</h2>
+              </div>
+              <button type="button" className="btn sm" onClick={() => setSharingQuote(null)}><X size={15} /></button>
+            </div>
+            <label>
+              {t('Mensaje para WhatsApp (independiente)', 'WhatsApp message (separate)')}
+              <textarea rows={3} value={shareWhatsapp} onChange={(e) => setShareWhatsapp(e.target.value)} />
+            </label>
+            <label>
+              {t('Mensaje para Correo / Resend (independiente)', 'Email message / Resend (separate)')}
+              <textarea rows={4} value={shareEmail} onChange={(e) => setShareEmail(e.target.value)} />
+            </label>
+            <small>
+              {t(
+                'Cerrar sin confirmar conserva el estado actual. Copiar o abrir app externa nunca marca como enviada automáticamente.',
+                'Closing without confirming keeps current status. Copying never auto-marks as sent.',
+              )}
+            </small>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(shareWhatsapp).catch(() => {});
+                  setNotice(t(`Texto WhatsApp copiado para ${sharingQuote.id} (estado sin cambios).`, `WhatsApp text copied for ${sharingQuote.id} (status unchanged).`));
+                }}
+              >
+                {t('Copiar WhatsApp', 'Copy WhatsApp')}
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(shareEmail).catch(() => {});
+                  setNotice(t(`Texto correo copiado para ${sharingQuote.id} (estado sin cambios).`, `Email text copied for ${sharingQuote.id} (status unchanged).`));
+                }}
+              >
+                {t('Copiar correo', 'Copy email')}
+              </button>
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => {
+                  setStatus(sharingQuote.id, 'enviada');
+                  setSharingQuote(null);
+                }}
+              >
+                {t('Marcar como enviada manualmente', 'Manually mark sent')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* C4: Contract Signature Modal (DocuSeal contract simulation; separate from email signatures) */}
+      {signingQuote && (
+        <div
+          className="colibri-backdrop"
+          style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setSigningQuote(null)}
+        >
+          <div
+            className="panel stack-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Firma de contrato', 'Contract signature')}
+            style={{ width: 'min(580px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="title">
+              <div>
+                <span className="panel-eyebrow">{t('C4 · Firma de contrato (distinta a firma de correo)', 'C4 · Contract signature (distinct from email signature)')}</span>
+                <h2>{signingQuote.id} · {signingQuote.name}</h2>
+              </div>
+              <button type="button" className="btn sm" onClick={() => setSigningQuote(null)}><X size={15} /></button>
+            </div>
+            {contracts[signingQuote.id]?.state === 'firmado' ? (
+              <div className="callout ok">
+                <div className="row-main">
+                  <strong>{t('Contrato firmado (bloqueado contra regeneración)', 'Contract signed (locked from regeneration)')}</strong>
+                  <small>{t(`Firmado el ${contracts[signingQuote.id].signedAt ?? date()}. Solo lectura.`, `Signed on ${contracts[signingQuote.id].signedAt ?? date()}. Read only.`)}</small>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="dialog-grid-2">
+                  <label>
+                    {t('Destinatario', 'Recipient')}
+                    <input value={signName} onChange={(e) => setSignName(e.target.value)} placeholder="Camila R." />
+                  </label>
+                  <label>
+                    {t('Correo destinatario', 'Recipient email')}
+                    <input type="email" value={signEmail} onChange={(e) => setSignEmail(e.target.value)} placeholder="cliente@ejemplo.local" />
+                  </label>
+                </div>
+                <div className="callout">
+                  <div className="row-main">
+                    <strong>{t('Enlace del cliente (simulado)', 'Client link (simulated)')}</strong>
+                    <small>{contracts[signingQuote.id]?.clientLinkPreview ?? `https://firma.ejemplo.local/cliente/${signingQuote.id} (simulado)`}</small>
+                  </div>
+                </div>
+                <div className="callout warn">
+                  <div className="row-main">
+                    <strong>{t('Enlace interno (NO incluir en el mensaje al cliente)', 'Internal link (DO NOT include in client message)')}</strong>
+                    <small>{contracts[signingQuote.id]?.internalLinkPreview ?? `https://admin.ejemplo.local/signatures/${signingQuote.id} (solo interno)`}</small>
+                  </div>
+                </div>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    onClick={() => {
+                      setContracts((prev) => ({
+                        ...prev,
+                        [signingQuote.id]: {
+                          quoteId: signingQuote.id,
+                          state: 'pendiente_firma',
+                          recipientName: signName.trim() || 'Cliente',
+                          recipientEmail: signEmail.trim(),
+                          clientLinkPreview: `https://firma.ejemplo.local/cliente/${signingQuote.id} (simulado)`,
+                          internalLinkPreview: `https://admin.ejemplo.local/signatures/${signingQuote.id} (solo interno)`,
+                          requestedAt: date(),
+                        },
+                      }));
+                      setNotice(t(`Solicitud de firma simulada para ${signingQuote.id} (sin llamar proveedor externo).`, `Signature request simulated for ${signingQuote.id} (no external provider called).`));
+                      setSigningQuote(null);
+                    }}
+                  >
+                    {t('Simular envío a firma', 'Simulate signature request')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      setContracts((prev) => ({
+                        ...prev,
+                        [signingQuote.id]: {
+                          quoteId: signingQuote.id,
+                          state: 'firmado',
+                          recipientName: signName.trim() || 'Cliente',
+                          recipientEmail: signEmail.trim(),
+                          clientLinkPreview: `https://firma.ejemplo.local/cliente/${signingQuote.id} (simulado)`,
+                          internalLinkPreview: `https://admin.ejemplo.local/signatures/${signingQuote.id} (solo interno)`,
+                          signedAt: date(),
+                        },
+                      }));
+                      setSigningQuote(null);
+                    }}
+                  >
+                    {t('Simular como firmado', 'Simulate signed')}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

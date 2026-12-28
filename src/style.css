@@ -2740,3 +2740,54 @@ dialog::backdrop {
   }
 }
 
+/* Accesibilidad: escala de fuente configurable desde Mi perfil */
+html[data-font-scale='large'] {
+  font-size: 108%;
+}
+html[data-font-scale='xlarge'] {
+  font-size: 116%;
+}
+
+/* Multi-responsable y subtareas en modal de tarea */
+.assignee-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.assignee-chip input {
+  width: 14px;
+  height: 14px;
+  min-height: auto;
+  margin: 0;
+}
+.subtask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.subtask-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.subtask-item.is-done span {
+  text-decoration: line-through;
+  color: var(--mute);
+}

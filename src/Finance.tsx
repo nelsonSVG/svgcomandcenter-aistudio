@@ -25,14 +25,18 @@ import {
 import { useAdminI18n } from './app/admin/adminI18n';
 import {
   date,
+  initialAutomations,
+  initialPaymentProfiles,
+  initialTransfers,
   members,
   payment,
   type BankAccount,
   type InvoiceRecord,
   type MovementAuditItem,
+  type TransferReviewRecord,
   type TrmDayRecord,
 } from './demo';
-import type { PmProject } from './app/admin/board/pm-types';
+import { BRANDS, type PmProject } from './app/admin/board/pm-types';
 import type { FinanceEntry, FinanceKind } from './lib/financeTypes';
 import { downloadExcelCsv } from './lib/exportUtils';
 import { formatCop } from './app/admin/finance/lib/financeUi';
@@ -43,10 +47,14 @@ import {
   buildPeriodCashSeries,
   calculateGmf,
   computeFinancialHealth,
+  computeFunnelSplit,
+  computeProjectFinancialSummary,
+  computeTransferDebit,
   convertWithTrm,
   invoiceAgingDays,
   invoiceStatus,
   invoicesTotals,
+  isDuplicateTransferRef,
   pendingReimbursementEntries,
   plural,
   resolveTrmForDate,
@@ -110,7 +118,26 @@ export function Finance({
   const [kindFilter, setKindFilter] = useState('');
   const [currencyFilter, setCurrencyFilter] = useState('');
   const [conversionFilter, setConversionFilter] = useState('');
+  const [accountFilter, setAccountFilter] = useState('');
+  const [personFilter, setPersonFilter] = useState('');
+  const [brandFilter, setBrandFilter] = useState('');
   const [showTrmHistory, setShowTrmHistory] = useState(false);
+
+  // F4: Transfer review state (anti-duplicate ref)
+  const [transfers, setTransfers] = useState<TransferReviewRecord[]>(initialTransfers);
+  const [trOrigin, setTrOrigin] = useState(accounts[0]?.id ?? 'main');
+  const [trDest, setTrDest] = useState('Cuenta Sebas (Nu)');
+  const [trRef, setTrRef] = useState('');
+  const [trReceived, setTrReceived] = useState('');
+  const [trGmf, setTrGmf] = useState('0');
+  const [trConcepts, setTrConcepts] = useState('');
+  const [trNotice, setTrNotice] = useState('');
+
+  // F2: Funnel distribution simulator state (read-only simulation)
+  const [funnelBaseMode, setFunnelBaseMode] = useState<'gross' | 'net'>('net');
+  const [funnelReservePct, setFunnelReservePct] = useState(15);
+  const [funnelLuzPct, setFunnelLuzPct] = useState(60);
+  const [funnelSolPct, setFunnelSolPct] = useState(40);
 
   // New account form
   const [showNewAccount, setShowNewAccount] = useState(false);
@@ -203,8 +230,8 @@ export function Finance({
 
     return (
       <div className="stack">
-        <div className="title">
-          <div className="callout" style={{ flex: 1 }}>
+        <div className="title" style={{ flexWrap: 'wrap' }}>
+          <div className="callout" style={{ flex: '1 1 260px', minWidth: 0 }}>
             <div className="row-main">
               <strong>{t('Multicuenta con control de 4×1000 (GMF)', 'Multi-account with 4×1000 tax tracking')}</strong>
               <small>
@@ -302,14 +329,24 @@ export function Finance({
             const otherEntries = liveEntries.filter((e) => e.archived_at === null && e.account_id === a.id);
             const otherOut = otherEntries.reduce((s, e) => s + (a.currency === 'COP' ? (e.amount_cop ?? 0) : e.amount), 0);
             const bal = isMain ? acct.balance : a.openingBalance - otherOut;
+            const gmfState = a.gmfStatus ?? (a.hasGmf ? 'taxed' : 'exempt');
+            const gmfLabel =
+              gmfState === 'taxed'
+                ? '4×1000'
+                : gmfState === 'unknown'
+                  ? t('GMF sin confirmar', 'GMF unconfirmed')
+                  : t('Exenta', 'Exempt');
+            const hasConfirmed = a.confirmedBalance !== null && a.confirmedBalance !== undefined;
+            const diff = hasConfirmed ? Math.round((a.confirmedBalance ?? 0) - bal) : null;
             return (
               <div key={a.id} className="kpi-card">
                 <div className="title">
                   <span className="line panel-eyebrow" style={{ gap: 5 }}>
                     <Landmark size={13} /> {a.kind === 'company' ? t('Empresarial', 'Company') : t('Personal', 'Personal')}
+                    {a.last4 && <span>· ••{a.last4}</span>}
                   </span>
-                  <span className={`tag-chip ${a.hasGmf ? 'warn' : 'ok'}`}>
-                    {a.hasGmf ? '4×1000' : t('Exenta', 'Exempt')}
+                  <span className={`tag-chip ${gmfState === 'taxed' ? 'warn' : gmfState === 'unknown' ? 'info' : 'ok'}`}>
+                    {gmfLabel}
                   </span>
                 </div>
                 <strong style={{ fontSize: 15 }}>{a.name}</strong>
@@ -317,6 +354,13 @@ export function Finance({
                   {a.currency === 'COP' ? `${formatCop(bal)} COP` : `${bal} ${a.currency}`}
                 </p>
                 <span className="kpi-meta">{a.institution}</span>
+                {hasConfirmed && diff !== null && (
+                  <small className="tabular" style={{ marginTop: 4, color: diff === 0 ? 'var(--ok)' : 'var(--svg-orange)' }}>
+                    {t('Confirmado', 'Confirmed')}: {a.currency === 'COP' ? formatCop(a.confirmedBalance ?? 0) : a.confirmedBalance} ({a.confirmedAt}) ·{' '}
+                    {diff === 0 ? t('Sin diferencia', 'No diff') : `${t('Dif.', 'Diff')}: ${diff > 0 ? '+' : ''}${formatCop(diff)}`}
+                  </small>
+                )}
+                {a.confirmedSource && <small style={{ fontSize: 10.5 }}>{a.confirmedSource}</small>}
               </div>
             );
           })}
@@ -396,6 +440,139 @@ export function Finance({
             ))}
           </section>
         )}
+
+        {/* F4: Transfer review & reconciliation COP */}
+        <section className="panel stack-sm" aria-label={t('Revisión de transferencias COP', 'COP transfer review')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Revisión de transferencias (COP)', 'Transfer review (COP)')}</h2>
+              <small>
+                {t(
+                  'Recibido + GMF informado = Débito total. Verifica referencia única anti-duplicado. Una revisión no crea otro gasto.',
+                  'Received + reported GMF = Total debit. Checks duplicate reference per account without adding a duplicate expense.',
+                )}
+              </small>
+            </div>
+          </div>
+          {trNotice && <div className="callout warn" role="status"><small>{trNotice}</small></div>}
+          <form
+            className="stack-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const rec = Number(trReceived);
+              const gmf = Number(trGmf || '0');
+              const res = computeTransferDebit(rec, gmf);
+              if (!res.valid || !trRef.trim()) {
+                setTrNotice(t('Ingresa referencia válida, recibido > 0 y GMF >= 0.', 'Enter valid reference, received > 0 and GMF >= 0.'));
+                return;
+              }
+              if (isDuplicateTransferRef(trRef, trOrigin, transfers)) {
+                setTrNotice(
+                  t(
+                    `La referencia "${trRef.trim()}" ya existe en esta cuenta. Revisa el historial inferior; no se duplicó.`,
+                    `Reference "${trRef.trim()}" already exists on this account. Not duplicated.`,
+                  ),
+                );
+                return;
+              }
+              const item: TransferReviewRecord = {
+                id: `tr-${Date.now()}`,
+                transferDate: today,
+                originAccountId: trOrigin,
+                destinationLabel: trDest.trim() || 'Destino demo',
+                reference: trRef.trim(),
+                receivedAmountCop: Math.round(rec),
+                gmfCop: Math.round(gmf),
+                debitTotalCop: res.debitTotalCop,
+                conceptsCovered: trConcepts.trim() || 'Sin detalle adicional',
+                status: 'simulada',
+                actor: 'Luz',
+              };
+              setTransfers((prev) => [item, ...prev]);
+              setTrRef('');
+              setTrReceived('');
+              setTrGmf('0');
+              setTrConcepts('');
+              setTrNotice(t(`Revisión guardada: débito total ${formatCop(res.debitTotalCop)} COP (sin crear gasto).`, `Review logged: total debit ${formatCop(res.debitTotalCop)} COP (no extra expense).`));
+            }}
+          >
+            <div className="dialog-grid-2">
+              <label>
+                {t('Cuenta origen', 'Origin account')}
+                <select value={trOrigin} onChange={(e) => setTrOrigin(e.target.value)}>
+                  {accounts.filter((a) => a.currency === 'COP').map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('Destino', 'Destination')}
+                <input value={trDest} onChange={(e) => setTrDest(e.target.value)} />
+              </label>
+              <label>
+                {t('Referencia bancaria', 'Bank reference')}
+                <input required placeholder="TRF-DEMO-1002" value={trRef} onChange={(e) => setTrRef(e.target.value)} />
+              </label>
+              <label>
+                {t('Monto recibido COP', 'Received amount COP')}
+                <input required type="number" min="1" step="1" placeholder="100000" value={trReceived} onChange={(e) => setTrReceived(e.target.value)} />
+              </label>
+              <label>
+                {t('GMF informado COP', 'Reported GMF COP')}
+                <input type="number" min="0" step="1" value={trGmf} onChange={(e) => setTrGmf(e.target.value)} />
+              </label>
+              <label>
+                {t('Conceptos cubiertos', 'Covered concepts')}
+                <input placeholder={t('Ej. Reposición caja chica', 'E.g. Petty cash refill')} value={trConcepts} onChange={(e) => setTrConcepts(e.target.value)} />
+              </label>
+            </div>
+            <div className="actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <small className="tabular">
+                {t('Débito calculado', 'Calculated debit')}:{' '}
+                <strong>{formatCop((Number(trReceived) || 0) + (Number(trGmf) || 0))} COP</strong>
+              </small>
+              <button className="btn sm primary">{t('Registrar revisión (demo)', 'Log review (demo)')}</button>
+            </div>
+          </form>
+          {transfers.map((tr) => (
+            <div key={tr.id} className="row">
+              <div className="row-main">
+                <span className="row-title">{tr.reference} · {tr.destinationLabel}</span>
+                <small className="tabular">
+                  {tr.transferDate} · {tr.conceptsCovered} · {t('Recibido', 'Received')}: {formatCop(tr.receivedAmountCop)} + GMF {formatCop(tr.gmfCop)}
+                </small>
+              </div>
+              <div className="end tabular">
+                <strong>{t('Débito', 'Debit')} {formatCop(tr.debitTotalCop)} COP</strong>
+                <small>{tr.status}</small>
+              </div>
+            </div>
+          ))}
+        </section>
+
+        {/* F3: Payment profiles separate from internal cash accounts */}
+        <section className="panel stack-sm">
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Perfiles bancarios para facturas (C5)', 'Billing payment profiles (C5)')}</h2>
+              <small>
+                {t(
+                  'Separados de la caja interna. Editar estos datos nunca modifica facturas ni cuentas de cobro ya emitidas.',
+                  'Separate from internal cash. Editing these never alters previously issued invoices.',
+                )}
+              </small>
+            </div>
+          </div>
+          {initialPaymentProfiles.map((pp) => (
+            <div key={pp.id} className="row">
+              <div className="row-main">
+                <span className="row-title">{pp.label}</span>
+                <small>{pp.issuer} · {pp.bank} · {pp.accountType} · ••{pp.last4}</small>
+                <small>{pp.note}</small>
+              </div>
+            </div>
+          ))}
+        </section>
       </div>
     );
   }
@@ -962,6 +1139,74 @@ export function Finance({
 
         <FinanceKpis summary={summary} netReceivedLabel={`${formatCop(acct.collected)} COP`} />
 
+        {/* F1: Per-project profitability & summary */}
+        <section className="panel stack-sm table-wrap" aria-label={t('Resumen financiero por proyecto', 'Project financial summary')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Resumen por proyecto (Facturado · Cobrado · Gasto)', 'Project summary (Invoiced · Collected · Expense)')}</h2>
+              <small>{t('Los proyectos con divisas sin TRM muestran la limitación, nunca un cero.', 'Projects with unconverted FX flag the limitation instead of showing zero.')}</small>
+            </div>
+          </div>
+          <table className="fin-table">
+            <thead>
+              <tr>
+                <th>{t('Proyecto', 'Project')}</th>
+                <th>{t('Facturado', 'Invoiced')}</th>
+                <th>{t('Cobrado', 'Collected')}</th>
+                <th>{t('Pendiente', 'Pending')}</th>
+                <th>{t('Gasto COP', 'Expense COP')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => {
+                const pf = computeProjectFinancialSummary(p.id, bills, liveEntries);
+                return (
+                  <tr key={p.id}>
+                    <td><a href={`#projects/${p.id}/finance`} className="textlink"><strong>{p.name}</strong></a></td>
+                    <td className="tabular">{formatCop(pf.invoicedCop)}</td>
+                    <td className="tabular state-ok">{formatCop(pf.collectedCop)}</td>
+                    <td className={`tabular ${pf.pendingCop > 0 ? 'state-warn' : ''}`}>{formatCop(pf.pendingCop)}</td>
+                    <td className="tabular">
+                      {formatCop(pf.expenseCop)}
+                      {pf.unconvertedCount > 0 && (
+                        <small className="late" style={{ display: 'block' }}>
+                          {t(`+${pf.unconvertedCount} sin TRM`, `+${pf.unconvertedCount} no FX`)}
+                        </small>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+
+        {/* F6: Automations transparency panel */}
+        <section className="panel stack-sm" aria-label={t('Automatizaciones financieras', 'Financial automations')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Automatizaciones y reglas previstas (F6)', 'Automations & planned rules (F6)')}</h2>
+              <small>{t('Solo las reglas marcadas como locales se ejecutan en este laboratorio.', 'Only rules marked local run inside this lab.')}</small>
+            </div>
+          </div>
+          {initialAutomations.map((rule) => (
+            <div key={rule.id} className="row">
+              <div className="row-main">
+                <span className="row-title">{rule.title}</span>
+                <small>{t('Disparador', 'Trigger')}: {rule.trigger} · {rule.action}</small>
+                <small>{rule.note}</small>
+              </div>
+              <span className={`tag-chip ${rule.availability === 'activa_local' ? 'ok' : rule.availability === 'prevista' ? 'info' : 'warn'}`}>
+                {rule.availability === 'activa_local'
+                  ? t('Activa (local)', 'Active (local)')
+                  : rule.availability === 'prevista'
+                    ? t('Prevista', 'Planned')
+                    : t('Desconectada', 'Offline')}
+              </span>
+            </div>
+          ))}
+        </section>
+
         <div className="callout">
           <div className="row-main">
             <strong>{t('Cobrado ≠ Facturado ≠ Esperado', 'Collected ≠ Invoiced ≠ Expected')}</strong>
@@ -981,6 +1226,9 @@ export function Finance({
     if (projectFilter && e.project_id !== projectFilter) return false;
     if (kindFilter && e.kind !== kindFilter) return false;
     if (currencyFilter && e.currency !== currencyFilter) return false;
+    if (accountFilter && e.account_id !== accountFilter) return false;
+    if (personFilter && e.paid_by !== personFilter && e.member_id !== personFilter) return false;
+    if (brandFilter && e.brand !== brandFilter) return false;
     if (conversionFilter === 'missing' && e.amount_cop !== null) return false;
     if (conversionFilter === 'converted' && e.amount_cop === null) return false;
     if (search.trim()) {
@@ -991,13 +1239,16 @@ export function Finance({
     return true;
   });
 
-  const hasFilters = Boolean(search || projectFilter || kindFilter || currencyFilter || conversionFilter);
+  const hasFilters = Boolean(search || projectFilter || kindFilter || currencyFilter || conversionFilter || accountFilter || personFilter || brandFilter);
   const clearFilters = () => {
     setSearch('');
     setProjectFilter('');
     setKindFilter('');
     setCurrencyFilter('');
     setConversionFilter('');
+    setAccountFilter('');
+    setPersonFilter('');
+    setBrandFilter('');
   };
 
   const selectedEntryAccount = accounts.find((a) => a.id === entAccount);
@@ -1043,13 +1294,87 @@ export function Finance({
                     <span className="row-title">{m.name}</span>
                     <small>{t(`Pagos recibidos: ${formatCop(paid)} COP`, `Paid to date: ${formatCop(paid)} COP`)}</small>
                   </div>
-                  <strong className={`tabular ${owed > 0 ? 'state-warn' : ''}`}>
-                    {owed > 0 ? t(`Se le debe ${formatCop(owed)} COP`, `Owed ${formatCop(owed)} COP`) : t('Al día ($0)', 'Settled ($0)')}
-                  </strong>
+                  <div className="actions">
+                    <strong className={`tabular ${owed > 0 ? 'state-warn' : ''}`}>
+                      {owed > 0 ? t(`Se le debe ${formatCop(owed)} COP`, `Owed ${formatCop(owed)} COP`) : t('Al día ($0)', 'Settled ($0)')}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      onClick={() => setPersonFilter(personFilter === m.id ? '' : m.id)}
+                    >
+                      {personFilter === m.id ? t('Quitar filtro', 'Clear filter') : t('Ver historial', 'View history')}
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </section>
+
+          {/* F2: Distribution Funnel simulator (read-only hypothesis, never writes payments) */}
+          {(() => {
+            const funnel = computeFunnelSplit({
+              grossCop: inv.collected,
+              expensesCop: summary.gastoCop,
+              reservePct: funnelReservePct,
+              baseMode: funnelBaseMode,
+              shares: [
+                { memberId: 'luz', pct: funnelLuzPct },
+                { memberId: 'sol', pct: funnelSolPct },
+              ],
+            });
+            return (
+              <section className="panel stack-sm" aria-label={t('Funnel de distribución (simulación)', 'Distribution Funnel (simulation)')}>
+                <div className="panel-head" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2>{t('Funnel de distribución (F2 · Simulación)', 'Distribution Funnel (F2 · Simulation)')}</h2>
+                    <small>
+                      {t(
+                        'Cambiar porcentajes aquí es solo una hipótesis visual y nunca registra un pago oficial.',
+                        'Adjusting percentages here is a visual simulation and never writes official payouts.',
+                      )}
+                    </small>
+                  </div>
+                  <div className="segmented" role="group">
+                    <button type="button" aria-pressed={funnelBaseMode === 'net'} onClick={() => setFunnelBaseMode('net')}>{t('Base neta', 'Net base')}</button>
+                    <button type="button" aria-pressed={funnelBaseMode === 'gross'} onClick={() => setFunnelBaseMode('gross')}>{t('Base bruta', 'Gross base')}</button>
+                  </div>
+                </div>
+                <div className="dialog-grid-2">
+                  <label>
+                    {t('Reserva estudio (%)', 'Studio reserve (%)')}
+                    <input type="number" min="0" max="100" value={funnelReservePct} onChange={(e) => setFunnelReservePct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    {t('Participación Luz (%)', 'Luz share (%)')}
+                    <input type="number" min="0" max="100" value={funnelLuzPct} onChange={(e) => setFunnelLuzPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    {t('Participación Sol (%)', 'Sol share (%)')}
+                    <input type="number" min="0" max="100" value={funnelSolPct} onChange={(e) => setFunnelSolPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+                  </label>
+                  <div className="callout" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                    <small>{t('A repartir tras reserva', 'Distributable after reserve')}</small>
+                    <strong className="tabular">{formatCop(funnel.afterReserveCop)} COP</strong>
+                  </div>
+                </div>
+                {funnel.totalSharePct !== 100 && (
+                  <small className="state-warn">
+                    {t(`Suma actual de participaciones: ${funnel.totalSharePct}% (ajusta a 100% para cuadrar).`, `Current share sum: ${funnel.totalSharePct}% (adjust to 100%).`)}
+                  </small>
+                )}
+                <div className="actions" style={{ justifyContent: 'space-between', fontSize: 13 }}>
+                  <span className="tabular">{t('Base', 'Base')}: <strong>{formatCop(funnel.distributableCop)} COP</strong></span>
+                  <span className="tabular">{t('Reserva', 'Reserve')}: <strong>{formatCop(funnel.reserveCop)} COP</strong></span>
+                  {funnel.allocations.map((al) => (
+                    <span key={al.memberId} className="tabular">
+                      {names.get(al.memberId) ?? al.memberId} ({al.pct}%): <strong>{formatCop(al.amountCop)} COP</strong>
+                    </span>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
         </>
       )}
 
@@ -1065,6 +1390,42 @@ export function Finance({
             <Download size={14} /> Excel
           </button>
         </div>
+      </div>
+
+      {/* F5: Extended filters by account, person, and brand */}
+      <div className="filter-bar">
+        <label>
+          {t('Cuenta', 'Account')}
+          <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
+            <option value="">{t('Todas', 'All')}</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('Persona (pagador / benef.)', 'Person (payer / payee)')}
+          <select value={personFilter} onChange={(e) => setPersonFilter(e.target.value)}>
+            <option value="">{t('Cualquiera', 'Anyone')}</option>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('Marca', 'Brand')}
+          <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
+            <option value="">{t('Todas', 'All')}</option>
+            {BRANDS.map((br) => (
+              <option key={br.id} value={br.id}>{br.label}</option>
+            ))}
+          </select>
+        </label>
+        {hasFilters && (
+          <button type="button" className="btn sm ghost" onClick={clearFilters}>
+            <X size={13} /> {t('Limpiar filtros', 'Clear filters')}
+          </button>
+        )}
       </div>
 
       {showNewEntry && (() => {

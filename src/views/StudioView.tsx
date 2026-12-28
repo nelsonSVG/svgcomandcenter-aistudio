@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Globe,
+  KeyRound,
   Mail,
   MessageCircle,
   Minus,
@@ -204,6 +205,46 @@ export function StudioView({
               </tbody>
             </table>
           </section>
+
+          {activeProfile.role === 'owner' && (
+            <section className="panel stack-sm">
+              <div className="panel-head" style={{ marginBottom: 0 }}>
+                <div>
+                  <h3 className="line" style={{ gap: 7 }}>
+                    <KeyRound size={16} aria-hidden="true" />
+                    {t('Códigos de acceso personales (solo propietario)', 'Personal access codes (owner only)')}
+                  </h3>
+                  <small>
+                    {t(
+                      'Vista conceptual de rotación y revocación por miembro. No se generan ni almacenan secretos reales en el navegador.',
+                      'Conceptual view of per-member code rotation and revocation. No real secrets are generated or stored in the browser.',
+                    )}
+                  </small>
+                </div>
+                <span className="tag-chip warn">{t('Solo contrato servidor', 'Server contract only')}</span>
+              </div>
+              <div className="table-wrap">
+                <table className="fin-table">
+                  <thead>
+                    <tr>
+                      <th>{t('Miembro', 'Member')}</th>
+                      <th>{t('Etiqueta de acceso', 'Access label')}</th>
+                      <th>{t('Estado', 'Status')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {profiles.map((p) => (
+                      <tr key={p.id}>
+                        <td><strong>{settingsByProfile[p.id]?.displayName ?? p.name}</strong></td>
+                        <td><span className="tabular">{settingsByProfile[p.id]?.accessCodeLabel ?? `${p.id}-acceso-demo`}</span></td>
+                        <td><span className="tag-chip">{t('Sin secreto en lab', 'No secret in lab')}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       )}
 

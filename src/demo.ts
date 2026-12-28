@@ -74,14 +74,15 @@ export const VIVID_PROJECT_COLORS = [
   { hex: '#ff2d78', labelEs: 'Magenta coral', labelEn: 'Coral magenta' },
 ] as const;
 
-export const projects: PmProject[] = [
-  ['atlas', 'Tienda Atlas', 'Taller Nimbo', 'Probar el pago y entregar el catálogo.', '#1f6bff'],
-  ['brisa', 'Identidad Brisa', 'Estudio Orilla', 'Preparar aplicaciones y manual de marca.', '#ff5c00'],
-  ['tinta', 'Portal Tinta', 'Taller Nimbo', 'Validar la navegación con el equipo editorial.', '#00b894'],
-].map(([id, name, client_name, description, color], sort_order) => ({
+export const projects: Array<PmProject & { client_id?: string | null }> = [
+  ['atlas', 'Tienda Atlas', 'Taller Nimbo', 'cli-nimbo', 'Probar el pago y entregar el catálogo.', '#1f6bff'],
+  ['brisa', 'Identidad Brisa', 'Estudio Orilla', 'cli-orilla', 'Preparar aplicaciones y manual de marca.', '#ff5c00'],
+  ['tinta', 'Portal Tinta', 'Taller Nimbo', 'cli-nimbo', 'Validar la navegación con el equipo editorial.', '#00b894'],
+].map(([id, name, client_name, client_id, description, color], sort_order) => ({
   id,
   name,
   client_name,
+  client_id,
   description,
   color,
   sort_order,
@@ -325,15 +326,22 @@ export function decide(work: Work, approve: boolean): Work {
 }
 
 // ---------- Extended Models (Accounts, GMF 4×1000, Clients, AI Providers, Multi-Chat) ----------
+export type GmfStatus = 'taxed' | 'exempt' | 'unknown';
+
 export type BankAccount = {
   id: string;
   name: string;
   ownerId: string;
   currency: 'COP' | 'USD' | 'EUR';
   kind: 'personal' | 'company';
-  hasGmf: boolean; // 4×1000 en Colombia
+  hasGmf: boolean; // 4×1000 en Colombia (respaldo de compatibilidad)
+  gmfStatus?: GmfStatus;
+  last4?: string;
   institution: string;
   openingBalance: number;
+  confirmedBalance?: number | null;
+  confirmedAt?: string | null;
+  confirmedSource?: string | null;
 };
 
 export const initialAccounts: BankAccount[] = [
@@ -344,8 +352,13 @@ export const initialAccounts: BankAccount[] = [
     currency: 'COP',
     kind: 'personal',
     hasGmf: true,
+    gmfStatus: 'taxed',
+    last4: '4821',
     institution: 'Bancolombia (demo)',
     openingBalance: 0,
+    confirmedBalance: 1035000,
+    confirmedAt: date(-1),
+    confirmedSource: 'Extracto manual (demo)',
   },
   {
     id: 'sebas',
@@ -354,8 +367,13 @@ export const initialAccounts: BankAccount[] = [
     currency: 'COP',
     kind: 'personal',
     hasGmf: false,
+    gmfStatus: 'exempt',
+    last4: '9042',
     institution: 'Nu Colombia (exenta 4×1000)',
     openingBalance: 0,
+    confirmedBalance: 0,
+    confirmedAt: date(-2),
+    confirmedSource: 'App Nu (demo)',
   },
   {
     id: 'usd_wallet',
@@ -364,8 +382,170 @@ export const initialAccounts: BankAccount[] = [
     currency: 'USD',
     kind: 'personal',
     hasGmf: false,
+    gmfStatus: 'unknown',
+    last4: '7710',
     institution: 'Cuenta internacional (demo)',
     openingBalance: 0,
+    confirmedBalance: null,
+    confirmedAt: null,
+    confirmedSource: null,
+  },
+];
+
+export type PaymentProfile = {
+  id: string;
+  issuer: string;
+  label: string;
+  bank: string;
+  accountType: string;
+  last4: string;
+  holder: string;
+  note: string;
+};
+
+export const initialPaymentProfiles: PaymentProfile[] = [
+  {
+    id: 'pp-svg-personal',
+    issuer: 'SVG Visual',
+    label: 'Perfil de cobro personal · Luz',
+    bank: 'Bancolombia (demo)',
+    accountType: 'Ahorros',
+    last4: '4821',
+    holder: 'Luz (Cuenta de cobro personal)',
+    note: 'Editar este perfil solo afecta documentos nuevos; los ya emitidos conservan sus datos históricos.',
+  },
+  {
+    id: 'pp-svg-sas',
+    issuer: 'SVG Visual S.A.S. (futura)',
+    label: 'Perfil empresarial (preparado)',
+    bank: 'Por definir',
+    accountType: 'Corriente / Ahorros',
+    last4: '0000',
+    holder: 'SVG Visual S.A.S.',
+    note: 'Reservado para migración a facturación electrónica empresarial.',
+  },
+];
+
+export type TransferReviewRecord = {
+  id: string;
+  transferDate: string;
+  originAccountId: string;
+  destinationLabel: string;
+  reference: string;
+  receivedAmountCop: number;
+  gmfCop: number;
+  debitTotalCop: number;
+  conceptsCovered: string;
+  status: 'revisada' | 'simulada';
+  actor: string;
+};
+
+export const initialTransfers: TransferReviewRecord[] = [
+  {
+    id: 'tr-1',
+    transferDate: date(-2),
+    originAccountId: 'main',
+    destinationLabel: 'Cuenta Sebas (Nu)',
+    reference: 'TRF-DEMO-1001',
+    receivedAmountCop: 100000,
+    gmfCop: 400,
+    debitTotalCop: 100400,
+    conceptsCovered: 'Reposición de caja chica y ajuste de prueba',
+    status: 'revisada',
+    actor: 'Luz',
+  },
+];
+
+export type AutomationRule = {
+  id: string;
+  title: string;
+  trigger: string;
+  action: string;
+  availability: 'activa_local' | 'prevista' | 'desconectada';
+  channel: string;
+  note: string;
+};
+
+export const initialAutomations: AutomationRule[] = [
+  {
+    id: 'auto-trm',
+    title: 'Resolución de TRM por fecha exacta',
+    trigger: 'Al crear gasto/pago en USD o EUR',
+    action: 'Sugiere y aplica la tasa del historial correspondiente a esa fecha',
+    availability: 'activa_local',
+    channel: 'Movimientos · Historial TRM',
+    note: 'Usa referencia local editable; pendiente feed oficial en servidor.',
+  },
+  {
+    id: 'auto-overdue',
+    title: 'Recordatorio de cartera vencida',
+    trigger: 'Factura con saldo > 0 y fecha vencida',
+    action: 'Envía aviso por WhatsApp / correo (Resend) con borrador editable',
+    availability: 'desconectada',
+    channel: 'WhatsApp / Resend',
+    note: 'Requiere conectores y aprobación en servidor. Nunca envía sin autorización.',
+  },
+  {
+    id: 'auto-ai-cap',
+    title: 'Alertas de cuota IA (50% / 80% / 100%)',
+    trigger: 'Consumo mensual de cliente en SELVA Care',
+    action: 'Notifica al estudio y aplica hard cap solo al copiloto al 100%',
+    availability: 'prevista',
+    channel: 'Colibrí / Servidor',
+    note: 'Regla prevista en arquitectura; sin medidor de tokens real en este laboratorio.',
+  },
+  {
+    id: 'auto-cal-sync',
+    title: 'Suscripción de calendario en vivo',
+    trigger: 'Cambio en hitos o tareas con fecha',
+    action: 'Actualiza feed iCal autenticado por token personal',
+    availability: 'desconectada',
+    channel: 'Google / Apple Calendar',
+    note: 'Hoy está disponible la descarga manual `.ics`, distinta de una suscripción viva.',
+  },
+];
+
+export type ContractSignatureState = 'sin_enviar' | 'pendiente_firma' | 'firmado';
+
+export type ContractSignatureRecord = {
+  quoteId: string;
+  state: ContractSignatureState;
+  recipientName: string;
+  recipientEmail: string;
+  clientLinkPreview: string;
+  internalLinkPreview: string;
+  requestedAt?: string;
+  signedAt?: string;
+};
+
+export const initialContracts: Record<string, ContractSignatureRecord> = {
+  'C-01': {
+    quoteId: 'C-01',
+    state: 'sin_enviar',
+    recipientName: 'Camila R.',
+    recipientEmail: 'contacto@tallernimbo.example',
+    clientLinkPreview: 'https://firma.ejemplo.local/cliente/C-01 (simulado)',
+    internalLinkPreview: 'https://admin.ejemplo.local/signatures/C-01 (solo interno)',
+  },
+};
+
+export const initialTeamNotes: import('./app/admin/board/pm-types').PmNote[] = [
+  {
+    id: 'note-1',
+    author_id: 'luz',
+    body: 'Recordar validar el entorno sandbox con Taller Nimbo antes de publicar la guía de compra.',
+    task_ids: [],
+    replies: [
+      {
+        id: 'rep-1',
+        author_id: 'mar',
+        author_name: 'Mar',
+        body: 'Listo, confirmé que Camila responde mañana en la revisión de Atlas.',
+        created_at: date(-1),
+      },
+    ],
+    archived_at: null,
+    created_at: date(-2),
   },
 ];
 
@@ -753,6 +933,9 @@ export type MemberSettings = {
   enableOcr: boolean;
   enableProactive: boolean;
   showOnPublicSite?: boolean;
+  emailSignature?: string;
+  fontScale?: 'normal' | 'large' | 'xlarge';
+  accessCodeLabel?: string;
 };
 
 // ---------- Base reutilizable de Tarifario y SELVA Care (SaaS para agencias) ----------

@@ -2,23 +2,33 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowUpRight,
   CalendarRange,
   CheckCircle2,
   Columns3,
+  Download,
+  FileText,
   Flag,
   FolderKanban,
   LayoutGrid,
   List,
+  MessageSquare,
+  Pencil,
   Plus,
   Search,
+  Send,
   X,
 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
 import {
+  BRANDS,
+  PRIORITIES,
   STATUS_EN,
   STATUS_LABEL,
+  type PmMeeting,
   type PmMilestone,
+  type PmNote,
   type PmProject,
   type PmTask,
   type PmTaskStatus,
@@ -33,6 +43,7 @@ import {
 } from '@/demo';
 import {
   computeProjectPortfolioMetrics,
+  formatMeetingMarkdown,
   isTaskBlocked,
   isTaskOverdue,
   plural,
@@ -59,12 +70,16 @@ const WORKFLOW_STAGE_LABEL: Record<ProjectWorkflowStage, { es: string; en: strin
 };
 
 export type ProjectsFilterState = {
-  mode: 'cards' | 'board' | 'list' | 'timeline';
+  mode: 'cards' | 'board' | 'list' | 'timeline' | 'meetings' | 'notes';
   search: string;
   projectId: string;
   ownerId: string;
   status: string;
+  priority: string;
+  brand: string;
   onlyOverdue: boolean;
+  mineOnly: boolean;
+  hideDone: boolean;
 };
 
 export const DEFAULT_PROJECTS_FILTER: ProjectsFilterState = {
@@ -73,7 +88,11 @@ export const DEFAULT_PROJECTS_FILTER: ProjectsFilterState = {
   projectId: '',
   ownerId: '',
   status: '',
+  priority: '',
+  brand: '',
   onlyOverdue: false,
+  mineOnly: false,
+  hideDone: false,
 };
 
 function dayDiff(fromIso: string, toIso: string) {
@@ -86,6 +105,12 @@ export function ProjectsView({
   projects,
   tasks,
   milestones = [],
+  meetings = [],
+  onSaveMeeting,
+  notes = [],
+  onChangeNotes,
+  activeMemberId = 'luz',
+  activeMemberName = 'Luz',
   projectMemories = {},
   filter,
   onChangeFilter,
@@ -98,6 +123,12 @@ export function ProjectsView({
   projects: PmProject[];
   tasks: PmTask[];
   milestones?: PmMilestone[];
+  meetings?: PmMeeting[];
+  onSaveMeeting?: (meeting: PmMeeting) => void;
+  notes?: PmNote[];
+  onChangeNotes?: (next: PmNote[]) => void;
+  activeMemberId?: string;
+  activeMemberName?: string;
   projectMemories?: Record<string, ProjectMemory>;
   filter: ProjectsFilterState;
   onChangeFilter: (next: ProjectsFilterState) => void;
@@ -118,6 +149,15 @@ export function ProjectsView({
   const [projColor, setProjColor] = useState<string>(VIVID_PROJECT_COLORS[1].hex);
   const [quickDrafts, setQuickDrafts] = useState<Partial<Record<PmTaskStatus, string>>>({});
 
+  // T3: Meetings state
+  const [editingMeeting, setEditingMeeting] = useState<PmMeeting | null>(null);
+
+  // T4: Notes state
+  const [newNoteBody, setNewNoteBody] = useState('');
+  const [newNoteTaskIds, setNewNoteTaskIds] = useState<string[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [archiveConfirmNoteId, setArchiveConfirmNoteId] = useState<string | null>(null);
+
   const projectMap = new Map(projects.map((p) => [p.id, p]));
   const memberMap = new Map(members.map((m) => [m.id, m]));
 
@@ -125,7 +165,14 @@ export function ProjectsView({
     tasks.filter((task) => {
       if (filter.projectId && task.project_id !== filter.projectId) return false;
       if (filter.ownerId && !task.assignee_ids.includes(filter.ownerId)) return false;
+      if (filter.mineOnly && !task.assignee_ids.includes(activeMemberId)) return false;
+      if (filter.hideDone && task.status === 'hecho') return false;
       if (filter.status && task.status !== filter.status) return false;
+      if (filter.priority && task.priority !== filter.priority) return false;
+      if (filter.brand) {
+        const proj = task.project_id ? projectMap.get(task.project_id) : undefined;
+        if (!proj?.brands.includes(filter.brand)) return false;
+      }
       if (filter.onlyOverdue && !isTaskOverdue(task, today)) return false;
       if (filter.search.trim()) {
         const q = filter.search.trim().toLowerCase();
@@ -145,8 +192,31 @@ export function ProjectsView({
   );
 
   const visibleProjects = filter.projectId ? projects.filter((p) => p.id === filter.projectId) : projects;
-  const hasFilters = Boolean(filter.search || filter.projectId || filter.ownerId || filter.status || filter.onlyOverdue);
+  const hasFilters = Boolean(
+    filter.search ||
+      filter.projectId ||
+      filter.ownerId ||
+      filter.status ||
+      filter.priority ||
+      filter.brand ||
+      filter.onlyOverdue ||
+      filter.mineOnly ||
+      filter.hideDone,
+  );
   const clearFilters = () => onChangeFilter({ ...DEFAULT_PROJECTS_FILTER, mode: filter.mode });
+
+  const downloadMeetingMd = (mt: PmMeeting) => {
+    const pName = mt.project_id ? (projectMap.get(mt.project_id)?.name ?? mt.project_id) : t('Equipo completo', 'Whole team');
+    const attNames = mt.attendees.map((id) => memberMap.get(id)?.name ?? id);
+    const md = formatMeetingMarkdown(mt, pName, attNames);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `acta-${mt.date}-${mt.id}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   // Portfolio summary KPIs
   const openTasksCount = tasks.filter((tk) => tk.status !== 'hecho').length;
@@ -374,6 +444,40 @@ export function ProjectsView({
             ))}
           </select>
         </label>
+        <label>
+          {t('Prioridad', 'Priority')}
+          <select value={filter.priority} onChange={(e) => onChangeFilter({ ...filter, priority: e.target.value })}>
+            <option value="">{t('Todas', 'All')}</option>
+            {PRIORITIES.map((pr) => (
+              <option key={pr.id} value={pr.id}>{pr.label}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('Marca', 'Brand')}
+          <select value={filter.brand} onChange={(e) => onChangeFilter({ ...filter, brand: e.target.value })}>
+            <option value="">{t('Todas', 'All')}</option>
+            {BRANDS.map((br) => (
+              <option key={br.id} value={br.id}>{br.label}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn sm"
+          aria-pressed={filter.mineOnly}
+          onClick={() => onChangeFilter({ ...filter, mineOnly: !filter.mineOnly })}
+        >
+          {t('Mis tareas', 'My tasks')}
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          aria-pressed={filter.hideDone}
+          onClick={() => onChangeFilter({ ...filter, hideDone: !filter.hideDone })}
+        >
+          {t('Ocultar hechas', 'Hide done')}
+        </button>
         <button
           type="button"
           className="btn sm"
@@ -383,41 +487,23 @@ export function ProjectsView({
           {t('Solo vencidas', 'Overdue only')}
         </button>
         <div className="segmented" role="group" aria-label={t('Modo de vista', 'View mode')}>
-          <button
-            type="button"
-            aria-pressed={filter.mode === 'cards'}
-            onClick={() => onChangeFilter({ ...filter, mode: 'cards' })}
-          >
-            <span className="line" style={{ gap: 5 }}>
-              <LayoutGrid size={14} /> {t('Portafolio', 'Portfolio')}
-            </span>
+          <button type="button" aria-pressed={filter.mode === 'cards'} onClick={() => onChangeFilter({ ...filter, mode: 'cards' })}>
+            <span className="line" style={{ gap: 5 }}><LayoutGrid size={14} /> {t('Portafolio', 'Portfolio')}</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={filter.mode === 'board'}
-            onClick={() => onChangeFilter({ ...filter, mode: 'board' })}
-          >
-            <span className="line" style={{ gap: 5 }}>
-              <Columns3 size={14} /> {t('Tablero', 'Board')}
-            </span>
+          <button type="button" aria-pressed={filter.mode === 'board'} onClick={() => onChangeFilter({ ...filter, mode: 'board' })}>
+            <span className="line" style={{ gap: 5 }}><Columns3 size={14} /> {t('Tablero', 'Board')}</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={filter.mode === 'list'}
-            onClick={() => onChangeFilter({ ...filter, mode: 'list' })}
-          >
-            <span className="line" style={{ gap: 5 }}>
-              <List size={14} /> {t('Lista', 'List')}
-            </span>
+          <button type="button" aria-pressed={filter.mode === 'list'} onClick={() => onChangeFilter({ ...filter, mode: 'list' })}>
+            <span className="line" style={{ gap: 5 }}><List size={14} /> {t('Lista', 'List')}</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={filter.mode === 'timeline'}
-            onClick={() => onChangeFilter({ ...filter, mode: 'timeline' })}
-          >
-            <span className="line" style={{ gap: 5 }}>
-              <CalendarRange size={14} /> {t('Cronograma', 'Timeline')}
-            </span>
+          <button type="button" aria-pressed={filter.mode === 'timeline'} onClick={() => onChangeFilter({ ...filter, mode: 'timeline' })}>
+            <span className="line" style={{ gap: 5 }}><CalendarRange size={14} /> {t('Cronograma', 'Timeline')}</span>
+          </button>
+          <button type="button" aria-pressed={filter.mode === 'meetings'} onClick={() => onChangeFilter({ ...filter, mode: 'meetings' })}>
+            <span className="line" style={{ gap: 5 }}><FileText size={14} /> {t('Reuniones', 'Meetings')}</span>
+          </button>
+          <button type="button" aria-pressed={filter.mode === 'notes'} onClick={() => onChangeFilter({ ...filter, mode: 'notes' })}>
+            <span className="line" style={{ gap: 5 }}><MessageSquare size={14} /> {t('Notas', 'Notes')}</span>
           </button>
         </div>
       </div>
@@ -983,6 +1069,353 @@ export function ProjectsView({
           </section>
         );
       })()}
+
+      {/* 5. MEETINGS & MINUTES (T3) */}
+      {filter.mode === 'meetings' && (
+        <section className="panel stack-sm" aria-label={t('Actas de reuniones', 'Meeting minutes')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Reuniones y actas', 'Meetings & minutes')}</h2>
+              <small>
+                {t(
+                  'Crea o edita actas por proyecto o equipo completo y descárgalas en Markdown (.md).',
+                  'Create or edit project or team-wide minutes and download them as Markdown (.md).',
+                )}
+              </small>
+            </div>
+            <button
+              type="button"
+              className="btn sm primary"
+              onClick={() =>
+                setEditingMeeting({
+                  id: `mt-${Date.now()}`,
+                  external_key: null,
+                  date: today,
+                  title: '',
+                  attendees: [activeMemberId],
+                  recap_md: '',
+                  source_url: null,
+                  project_id: filter.projectId || null,
+                })
+              }
+            >
+              <Plus size={14} /> {t('Nueva acta', 'New minute')}
+            </button>
+          </div>
+
+          {editingMeeting && (
+            <form
+              className="panel stack-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editingMeeting.title.trim()) return;
+                onSaveMeeting?.({ ...editingMeeting, title: editingMeeting.title.trim() });
+                setEditingMeeting(null);
+              }}
+            >
+              <div className="title">
+                <h3>{meetings.some((m) => m.id === editingMeeting.id) ? t('Editar acta', 'Edit minute') : t('Nueva acta de reunión', 'New meeting minute')}</h3>
+                <button type="button" className="btn sm ghost" onClick={() => setEditingMeeting(null)}><X size={14} /></button>
+              </div>
+              <div className="dialog-grid-2">
+                <label>
+                  {t('Título', 'Title')}
+                  <input
+                    required
+                    value={editingMeeting.title}
+                    onChange={(e) => setEditingMeeting({ ...editingMeeting, title: e.target.value })}
+                    placeholder={t('Ej. Revisión semanal', 'E.g. Weekly sync')}
+                  />
+                </label>
+                <label>
+                  {t('Fecha', 'Date')}
+                  <input
+                    type="date"
+                    required
+                    value={editingMeeting.date}
+                    onChange={(e) => setEditingMeeting({ ...editingMeeting, date: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {t('Proyecto o equipo', 'Project or team')}
+                  <select
+                    value={editingMeeting.project_id ?? ''}
+                    onChange={(e) => setEditingMeeting({ ...editingMeeting, project_id: e.target.value || null })}
+                  >
+                    <option value="">{t('Equipo completo', 'Whole team')}</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="stack-sm" style={{ gap: 6 }}>
+                <small style={{ fontWeight: 600 }}>{t('Asistentes', 'Attendees')}</small>
+                <div className="actions">
+                  {members.map((m) => {
+                    const checked = editingMeeting.attendees.includes(m.id);
+                    return (
+                      <label key={m.id} className="tag-chip" style={{ cursor: 'pointer', gap: 5 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          style={{ minHeight: 'auto', width: 14, height: 14 }}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...editingMeeting.attendees, m.id]
+                              : editingMeeting.attendees.filter((id) => id !== m.id);
+                            setEditingMeeting({ ...editingMeeting, attendees: next });
+                          }}
+                        />
+                        {m.name}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <label>
+                {t('Acta y acuerdos (Markdown)', 'Minutes & action items (Markdown)')}
+                <textarea
+                  rows={4}
+                  value={editingMeeting.recap_md ?? ''}
+                  onChange={(e) => setEditingMeeting({ ...editingMeeting, recap_md: e.target.value })}
+                  placeholder={t('Acuerdos, responsables y próximos pasos...', 'Agreements, owners, next steps...')}
+                />
+              </label>
+              <div className="actions">
+                <button className="btn primary">{t('Guardar acta', 'Save minute')}</button>
+                <button type="button" className="btn ghost" onClick={() => setEditingMeeting(null)}>{t('Cancelar', 'Cancel')}</button>
+              </div>
+            </form>
+          )}
+
+          {meetings
+            .filter((mt) => !filter.projectId || mt.project_id === filter.projectId)
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .map((mt) => {
+              const pName = mt.project_id ? (projectMap.get(mt.project_id)?.name ?? mt.project_id) : t('Equipo completo', 'Whole team');
+              const attNames = mt.attendees.map((id) => memberMap.get(id)?.name ?? id).join(', ');
+              return (
+                <article key={mt.id} className="panel stack-sm" style={{ background: 'var(--surface)' }}>
+                  <div className="title">
+                    <div className="row-main">
+                      <span className="row-title">{mt.title}</span>
+                      <small className="tabular">{mt.date} · {pName} · {attNames || t('Sin asistentes', 'No attendees')}</small>
+                    </div>
+                    <div className="actions">
+                      <button type="button" className="btn sm" onClick={() => setEditingMeeting(mt)}>
+                        <Pencil size={13} /> {t('Editar', 'Edit')}
+                      </button>
+                      <button type="button" className="btn sm" onClick={() => downloadMeetingMd(mt)}>
+                        <Download size={13} /> .md
+                      </button>
+                    </div>
+                  </div>
+                  <p style={{ fontSize: 13, color: 'var(--soft)', whiteSpace: 'pre-wrap' }}>
+                    {mt.recap_md || t('Sin notas registradas.', 'No notes recorded.')}
+                  </p>
+                </article>
+              );
+            })}
+        </section>
+      )}
+
+      {/* 6. TEAM NOTES & THREADS (T4) */}
+      {filter.mode === 'notes' && (
+        <section className="panel stack-sm" aria-label={t('Notas de equipo', 'Team notes')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Notas de equipo', 'Team notes')}</h2>
+              <small>
+                {t(
+                  'Distintas de los comentarios de tarea y de la memoria privada de Colibrí. Archivar una nota nunca borra la tarea vinculada.',
+                  'Separate from task comments and private Colibrí memory. Archiving a note never deletes linked tasks.',
+                )}
+              </small>
+            </div>
+          </div>
+
+          <form
+            className="panel stack-sm"
+            style={{ background: 'var(--surface)' }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newNoteBody.trim()) return;
+              const created: PmNote = {
+                id: `note-${Date.now()}`,
+                author_id: activeMemberId,
+                body: newNoteBody.trim(),
+                task_ids: newNoteTaskIds,
+                replies: [],
+                archived_at: null,
+                created_at: today,
+              };
+              onChangeNotes?.([created, ...notes]);
+              setNewNoteBody('');
+              setNewNoteTaskIds([]);
+            }}
+          >
+            <label>
+              {t('Nueva nota para el equipo', 'New team note')}
+              <textarea
+                rows={2}
+                required
+                value={newNoteBody}
+                onChange={(e) => setNewNoteBody(e.target.value)}
+                placeholder={t('Comparte una decisión, contexto o aviso interno...', 'Share a decision, context, or update...')}
+              />
+            </label>
+            <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <select
+                value=""
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (id && !newNoteTaskIds.includes(id)) {
+                    setNewNoteTaskIds([...newNoteTaskIds, id]);
+                  }
+                }}
+              >
+                <option value="">{t('+ Vincular tarea (opcional)', '+ Link task (optional)')}</option>
+                {tasks.map((tk) => (
+                  <option key={tk.id} value={tk.id}>{tk.title}</option>
+                ))}
+              </select>
+              <button className="btn sm primary">{t('Publicar nota', 'Post note')}</button>
+            </div>
+            {newNoteTaskIds.length > 0 && (
+              <div className="actions">
+                {newNoteTaskIds.map((tid) => (
+                  <span key={tid} className="tag-chip info">
+                    {tasks.find((tk) => tk.id === tid)?.title ?? tid}
+                    <button
+                      type="button"
+                      style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 0, marginLeft: 4 }}
+                      aria-label={t('Quitar vínculo', 'Unlink task')}
+                      onClick={() => setNewNoteTaskIds(newNoteTaskIds.filter((x) => x !== tid))}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </form>
+
+          {notes.filter((n) => !n.archived_at).length === 0 ? (
+            <div className="empty-state">
+              <h3>{t('No hay notas activas', 'No active notes')}</h3>
+            </div>
+          ) : (
+            notes
+              .filter((n) => !n.archived_at)
+              .map((note) => (
+                <article key={note.id} className="panel stack-sm">
+                  <div className="title">
+                    <small className="tabular">
+                      <strong>{memberMap.get(note.author_id ?? '')?.name ?? t('Equipo', 'Team')}</strong> · {note.created_at}
+                    </small>
+                    {archiveConfirmNoteId === note.id ? (
+                      <div className="actions">
+                        <small className="state-warn">{t('¿Archivar nota?', 'Archive note?')}</small>
+                        <button
+                          type="button"
+                          className="btn sm danger"
+                          onClick={() => {
+                            onChangeNotes?.(
+                              notes.map((n) => (n.id === note.id ? { ...n, archived_at: today } : n)),
+                            );
+                            setArchiveConfirmNoteId(null);
+                          }}
+                        >
+                          {t('Confirmar archivo', 'Confirm archive')}
+                        </button>
+                        <button type="button" className="btn sm ghost" onClick={() => setArchiveConfirmNoteId(null)}>
+                          {t('Cancelar', 'Cancel')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        onClick={() => setArchiveConfirmNoteId(note.id)}
+                      >
+                        <Archive size={13} /> {t('Archivar', 'Archive')}
+                      </button>
+                    )}
+                  </div>
+                  <p style={{ fontSize: 13.5, lineHeight: 1.5 }}>{note.body}</p>
+                  {note.task_ids.length > 0 && (
+                    <div className="actions">
+                      {note.task_ids.map((tid) => {
+                        const tk = tasks.find((x) => x.id === tid);
+                        return (
+                          <button
+                            key={tid}
+                            type="button"
+                            className="tag-chip info"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => tk && onOpenTask(tk)}
+                          >
+                            {tk?.title ?? tid}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {(note.replies ?? []).length > 0 && (
+                    <div className="stack-sm" style={{ paddingLeft: 14, borderLeft: '2px solid var(--line)' }}>
+                      {(note.replies ?? []).map((rep) => (
+                        <div key={rep.id} style={{ fontSize: 12.5 }}>
+                          <strong>{rep.author_name}</strong> <small className="tabular">· {rep.created_at}</small>
+                          <p style={{ color: 'var(--soft)' }}>{rep.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <form
+                    className="line"
+                    style={{ gap: 8 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const body = (replyDrafts[note.id] ?? '').trim();
+                      if (!body) return;
+                      onChangeNotes?.(
+                        notes.map((n) =>
+                          n.id === note.id
+                            ? {
+                                ...n,
+                                replies: [
+                                  ...(n.replies ?? []),
+                                  {
+                                    id: `rep-${Date.now()}`,
+                                    author_id: activeMemberId,
+                                    author_name: activeMemberName,
+                                    body,
+                                    created_at: today,
+                                  },
+                                ],
+                              }
+                            : n,
+                        ),
+                      );
+                      setReplyDrafts((prev) => ({ ...prev, [note.id]: '' }));
+                    }}
+                  >
+                    <input
+                      style={{ flex: 1 }}
+                      placeholder={t('Responder en el hilo...', 'Reply in thread...')}
+                      value={replyDrafts[note.id] ?? ''}
+                      onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [note.id]: e.target.value }))}
+                    />
+                    <button type="submit" className="btn sm">
+                      <Send size={13} /> {t('Responder', 'Reply')}
+                    </button>
+                  </form>
+                </article>
+              ))
+          )}
+        </section>
+      )}
     </div>
   );
 }

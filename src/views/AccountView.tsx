@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Download,
   KeyRound,
+  MessageCircle,
   ShieldCheck,
   Smartphone,
+  Type,
 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
 import type { MemberSettings, Profile } from '@/demo';
@@ -122,6 +124,48 @@ export function AccountView({
             </label>
           </div>
 
+          <div className="dialog-grid-2">
+            <label>
+              <span className="line" style={{ gap: 5 }}>
+                <Type size={13} aria-hidden="true" />
+                {t('Tamaño de texto', 'Text size')}
+              </span>
+              <select
+                value={settings.fontScale ?? 'normal'}
+                onChange={(e) =>
+                  onSaveSettings({
+                    ...settings,
+                    fontScale: e.target.value as 'normal' | 'large' | 'xlarge',
+                  })
+                }
+              >
+                <option value="normal">{t('Normal (100%)', 'Normal (100%)')}</option>
+                <option value="large">{t('Grande (108%)', 'Large (108%)')}</option>
+                <option value="xlarge">{t('Extra grande (116%)', 'Extra large (116%)')}</option>
+              </select>
+            </label>
+          </div>
+
+          <label>
+            {t('Firma de correo (distinta de la firma de contrato)', 'Email signature (distinct from contract signature)')}
+            <textarea
+              rows={3}
+              maxLength={320}
+              value={settings.emailSignature ?? ''}
+              onChange={(e) => onSaveSettings({ ...settings, emailSignature: e.target.value })}
+              placeholder={t(
+                'Ej. Luz · Dirección SVG Visual\nsvgvisual.co · Bogotá',
+                'e.g. Luz · SVG Visual Direction\nsvgvisual.co · Bogotá',
+              )}
+            />
+            <small>
+              {t(
+                'Se usa al redactar correos y borradores de envío; no sustituye firmas legales de contratos.',
+                'Used in email drafts; never replaces legal contract signatures.',
+              )}
+            </small>
+          </label>
+
           <label className="line" style={{ display: 'flex', fontWeight: 600, gap: 8 }}>
             <input
               type="checkbox"
@@ -194,6 +238,25 @@ export function AccountView({
                 </small>
               </div>
             )}
+          </section>
+
+          <section className="panel stack-sm">
+            <div className="panel-head">
+              <div>
+                <h2 className="line" style={{ gap: 7 }}>
+                  <MessageCircle size={17} aria-hidden="true" />
+                  Telegram
+                </h2>
+                <small>{t('Notificaciones y comandos rápidos desde Telegram (futuro).', 'Alerts and quick commands from Telegram (planned).')}</small>
+              </div>
+              <span className="tag-chip warn">{t('Desconectado', 'Disconnected')}</span>
+            </div>
+            <small>
+              {t(
+                'Requiere bot y webhook seguro en servidor (nelsonSVG/svgwebsite). En este laboratorio no hay vinculación activa ni envío real de mensajes.',
+                'Requires a server-side bot and secure webhook. No active link or real messaging runs in this lab.',
+              )}
+            </small>
           </section>
 
           {person.finance && (

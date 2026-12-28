@@ -14,15 +14,21 @@ import {
   buildPeriodCashSeries,
   calculateGmf,
   computeFinancialHealth,
+  computeFunnelSplit,
+  computeProjectFinancialSummary,
   computeProjectPortfolioMetrics,
+  computeTransferDebit,
   convertWithTrm,
   deriveThreadTitle,
+  formatMeetingMarkdown,
   invoicesTotals,
+  isDuplicateTransferRef,
   parseExpenseFromPrompt,
   projectProgress,
   resolveTrmForDate,
   selectOptimalModel,
   sortTasksByIntervention,
+  validateAttachmentMeta,
 } from '../src/lib/workspaceLogic.ts';
 
 test('un administrador comercial no hereda finanzas', () => {
@@ -258,5 +264,76 @@ test('paleta de proyectos usa colores vivos (sin naranja ni verde pálido)', () 
   assert.equal(tinta?.color, '#00b894');
   assert.ok(projects.every((p) => p.color !== '#e4a578' && p.color !== '#6dc1aa'));
 });
+test('revisión de transferencias COP calcula débito total y detecta referencia duplicada por cuenta', () => {
+  assert.deepEqual(computeTransferDebit(100000, 400), { valid: true, debitTotalCop: 100400 });
+  assert.deepEqual(computeTransferDebit(100000, 0), { valid: true, debitTotalCop: 100000 });
+  assert.equal(computeTransferDebit(0, 0).valid, false);
+  assert.equal(computeTransferDebit(50000, -10).valid, false);
 
+  const history = [{ reference: 'TRF-001', originAccountId: 'acc-main' }];
+  assert.equal(isDuplicateTransferRef(' trf-001 ', 'acc-main', history), true);
+  assert.equal(isDuplicateTransferRef('TRF-001', 'acc-nu', history), false);
+  assert.equal(isDuplicateTransferRef('TRF-002', 'acc-main', history), false);
+});
+test('validación de adjuntos en Colibrí rechaza 0 B y > 3 MB y marca hojas de cálculo', () => {
+  assert.deepEqual(validateAttachmentMeta('vacio.pdf', 0), { ok: false, reason: 'empty' });
+  assert.deepEqual(validateAttachmentMeta('pesado.pdf', 4 * 1024 * 1024), { ok: false, reason: 'too_large' });
+  assert.deepEqual(validateAttachmentMeta('flujo.xlsx', 12000), { ok: true, isSpreadsheet: true });
+  assert.deepEqual(validateAttachmentMeta('comprobante.png', 12000), { ok: true, isSpreadsheet: false });
+});
+test('funnel de distribución respeta base neta/bruta y porcentaje de reserva', () => {
+  const net = computeFunnelSplit({
+    grossCop: 1000000,
+    expensesCop: 200000,
+    reservePct: 10,
+    baseMode: 'net',
+    shares: [
+      { memberId: 'luz', pct: 60 },
+      { memberId: 'sol', pct: 40 },
+    ],
+  });
+  assert.equal(net.distributableCop, 800000);
+  assert.equal(net.reserveCop, 80000);
+  assert.equal(net.afterReserveCop, 720000);
+  assert.equal(net.allocations[0].amountCop, 432000);
+  assert.equal(net.allocations[1].amountCop, 288000);
+  assert.equal(net.totalSharePct, 100);
 
+  const gross = computeFunnelSplit({
+    grossCop: 1000000,
+    expensesCop: 200000,
+    reservePct: 0,
+    baseMode: 'gross',
+    shares: [{ memberId: 'luz', pct: 100 }],
+  });
+  assert.equal(gross.distributableCop, 1000000);
+  assert.equal(gross.allocations[0].amountCop, 1000000);
+});
+test('resumen financiero por proyecto separa cobrado, pendiente, gasto COP y entradas sin TRM', () => {
+  const atlas = computeProjectFinancialSummary('atlas', invoices, entries);
+  assert.equal(atlas.invoicedCop, 2400000);
+  assert.equal(atlas.collectedCop, 900000);
+  assert.equal(atlas.pendingCop, 1500000);
+  assert.equal(atlas.unconvertedCount >= 0, true);
+  assert.equal(typeof atlas.expenseCop, 'number');
+});
+test('acta de reunión en Markdown conserva título, fecha, proyecto y asistentes', () => {
+  const md = formatMeetingMarkdown(
+    {
+      id: 'mt-1',
+      title: 'Revisión Atlas',
+      date: '2026-12-28',
+      attendees: ['luz', 'mar'],
+      recap_md: 'Validar checkout.',
+      project_id: 'atlas',
+    },
+    'Tienda Atlas',
+    ['Luz', 'Mar'],
+  );
+  assert.match(md, /# Revisión Atlas/);
+  assert.match(md, /mt-1/);
+  assert.match(md, /2026-12-28/);
+  assert.match(md, /Tienda Atlas/);
+  assert.match(md, /Luz, Mar/);
+  assert.match(md, /Validar checkout\./);
+});

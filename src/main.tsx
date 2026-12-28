@@ -23,6 +23,7 @@ import {
   Receipt,
   Search,
   Sun,
+  Trash2,
   UserCog,
   Users,
   Wallet,
@@ -34,9 +35,12 @@ import CalendarView from './app/admin/board/CalendarView';
 import {
   STATUS_EN,
   STATUS_LABEL,
+  type PmMeeting,
   type PmMilestone,
+  type PmNote,
   type PmPriority,
   type PmProject,
+  type PmSubtask,
   type PmTask,
   type PmTaskStatus,
 } from './app/admin/board/pm-types';
@@ -57,10 +61,11 @@ import {
   initialMemories,
   initialOpportunities,
   initialProjectMemories,
+  initialTeamNotes,
   initialThreads,
   initialTrmHistory,
   invoices as initialInvoices,
-  meetings,
+  meetings as initialMeetings,
   members,
   milestones,
   newTask,
@@ -173,6 +178,10 @@ function Lab() {
 
   const currentSettings = settingsByProfile[person.id] ?? defaultSettingsFor(person);
 
+  useEffect(() => {
+    document.documentElement.dataset.fontScale = currentSettings.fontScale ?? 'normal';
+  }, [currentSettings.fontScale]);
+
   return (
     <Language.Provider value={lang}>
       <App
@@ -225,6 +234,10 @@ function App({
   const [clients, setClients] = useState<ClientRecord[]>(initialClients);
   const [work, update] = useState<Work>({ tasks, proposal: null });
   const [events, setEvents] = useState(milestones);
+  const [meetingsList, setMeetingsList] = useState<PmMeeting[]>(initialMeetings);
+  const [teamNotes, setTeamNotes] = useState<PmNote[]>(initialTeamNotes);
+  const [calMineOnly, setCalMineOnly] = useState(false);
+  const [calProjectFilter, setCalProjectFilter] = useState('');
   const [bills, setBills] = useState<InvoiceRecord[]>(
     initialInvoices.map((b) => ({
       ...b,
@@ -275,6 +288,9 @@ function App({
 
   const [edit, setEdit] = useState<Edit | null>(null);
   const [editStatus, setEditStatus] = useState<PmTaskStatus>('semana');
+  const [editAssignees, setEditAssignees] = useState<string[]>([]);
+  const [editSubtasks, setEditSubtasks] = useState<PmSubtask[]>([]);
+  const [newSubtaskText, setNewSubtaskText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -330,7 +346,12 @@ function App({
 
   useEffect(() => {
     if (edit) {
-      if ('task' in edit) setEditStatus(edit.task.status);
+      if ('task' in edit) {
+        setEditStatus(edit.task.status);
+        setEditAssignees(edit.task.assignee_ids ?? []);
+        setEditSubtasks(edit.task.subtasks ?? []);
+        setNewSubtaskText('');
+      }
       dialog.current?.showModal();
     }
   }, [edit]);
@@ -533,7 +554,7 @@ function App({
         date: m.date,
         description: m.note ?? undefined,
       })),
-      ...meetings.map((mt) => ({
+      ...meetingsList.map((mt) => ({
         uid: `meeting-${mt.id}`,
         title: `[Reunión] ${mt.title}`,
         date: mt.date,
@@ -906,7 +927,7 @@ function App({
               work={work}
               projects={projectsList}
               milestones={events}
-              meetings={meetings}
+              meetings={meetingsList}
               bills={bills}
               liveEntries={liveEntries}
               onOpenTask={(task) => setEdit({ task })}
@@ -921,6 +942,18 @@ function App({
               tasks={work.tasks}
               milestones={events}
               projectMemories={projectMemories}
+              meetings={meetingsList}
+              onSaveMeeting={(mt) =>
+                setMeetingsList((prev) =>
+                  prev.some((x) => x.id === mt.id)
+                    ? prev.map((x) => (x.id === mt.id ? mt : x))
+                    : [mt, ...prev],
+                )
+              }
+              notes={teamNotes}
+              onChangeNotes={setTeamNotes}
+              activeMemberId={person.id}
+              activeMemberName={memberSettings.displayName}
               filter={projectsFilter}
               onChangeFilter={setProjectsFilter}
               onOpenTask={(task) => setEdit({ task })}
@@ -940,7 +973,7 @@ function App({
               person={person}
               tasks={work.tasks}
               milestones={events}
-              meetings={meetings}
+              meetings={meetingsList}
               quotes={drafts}
               bills={bills}
               memory={
@@ -968,10 +1001,19 @@ function App({
           {route === 'calendar' && (
             <div className="pm">
               <CalendarView
-                tasks={work.tasks}
+                tasks={
+                  calMineOnly
+                    ? work.tasks.filter((tk) => tk.assignee_ids.includes(person.id))
+                    : work.tasks
+                }
                 projects={projectsList}
                 milestones={events}
                 members={members}
+                mineOnly={calMineOnly}
+                onToggleMine={() => setCalMineOnly((v) => !v)}
+                projectFilter={calProjectFilter}
+                onProjectFilter={setCalProjectFilter}
+                onSubscribe={handleExportCalendarIcs}
                 onOpenTask={(task) => setEdit({ task })}
                 onToggleTask={(task) =>
                   save({
@@ -1289,7 +1331,9 @@ function App({
               if ('task' in edit) {
                 const status = data.get('status') as PmTaskStatus;
                 const priority = data.get('priority') as PmPriority;
-                const owner = String(data.get('owner'));
+                const estRaw = String(data.get('estimate_hours') ?? '').trim();
+                const estimate_hours = estRaw ? Number(estRaw) : null;
+                const quote_number = String(data.get('quote_number') ?? '').trim() || null;
                 const detail = String(data.get('detail') ?? '').trim() || null;
                 const blocked_by =
                   status === 'bloqueado' ? String(data.get('blocked_by') ?? '').trim() || null : null;
@@ -1300,7 +1344,10 @@ function App({
                   due: day,
                   status,
                   priority,
-                  assignee_ids: owner ? [owner] : [],
+                  assignee_ids: editAssignees,
+                  estimate_hours: estimate_hours !== null && Number.isFinite(estimate_hours) && estimate_hours >= 0 ? estimate_hours : null,
+                  quote_number,
+                  subtasks: editSubtasks,
                   detail,
                   blocked_by,
                   updated_at: date(),
@@ -1389,17 +1436,112 @@ function App({
                     </select>
                   </label>
                 </div>
-                <label>
-                  {t('Responsable', 'Owner')}
-                  <select name="owner" defaultValue={edit.task.assignee_ids[0] ?? ''}>
-                    <option value="">{t('Sin responsable', 'Unassigned')}</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="stack-sm" style={{ gap: 6 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t('Responsables (múltiple)', 'Assignees (multiple)')}</span>
+                  <div className="assignee-chips">
+                    {members.map((m) => {
+                      const checked = editAssignees.includes(m.id);
+                      return (
+                        <label key={m.id} className="assignee-chip">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setEditAssignees((prev) =>
+                                e.target.checked
+                                  ? [...prev, m.id]
+                                  : prev.filter((idVal) => idVal !== m.id),
+                              )
+                            }
+                          />
+                          <span>{m.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="dialog-grid-2">
+                  <label>
+                    {t('Horas estimadas', 'Estimated hours')}
+                    <input
+                      name="estimate_hours"
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      defaultValue={edit.task.estimate_hours ?? ''}
+                      placeholder="0.0"
+                    />
+                  </label>
+                  <label>
+                    {t('Cotización ref.', 'Quote ref.')}
+                    <input
+                      name="quote_number"
+                      maxLength={32}
+                      defaultValue={edit.task.quote_number ?? ''}
+                      placeholder="Ej. C-01"
+                    />
+                  </label>
+                </div>
+                <div className="stack-sm" style={{ gap: 6 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                    {t(`Subtareas (${editSubtasks.filter((s) => s.done).length}/${editSubtasks.length})`, `Subtasks (${editSubtasks.filter((s) => s.done).length}/${editSubtasks.length})`)}
+                  </span>
+                  {editSubtasks.length > 0 && (
+                    <div className="subtask-list">
+                      {editSubtasks.map((st) => (
+                        <div key={st.id} className={`subtask-item${st.done ? ' is-done' : ''}`}>
+                          <input
+                            type="checkbox"
+                            style={{ width: 15, height: 15, minHeight: 'auto', margin: 0 }}
+                            checked={st.done}
+                            onChange={() =>
+                              setEditSubtasks((prev) =>
+                                prev.map((x) => (x.id === st.id ? { ...x, done: !x.done } : x)),
+                              )
+                            }
+                          />
+                          <span style={{ flex: 1 }}>{st.text}</span>
+                          <button
+                            type="button"
+                            className="btn ghost sm icon"
+                            aria-label={t('Quitar subtarea', 'Remove subtask')}
+                            onClick={() => setEditSubtasks((prev) => prev.filter((x) => x.id !== st.id))}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="line" style={{ gap: 6 }}>
+                    <input
+                      value={newSubtaskText}
+                      onChange={(e) => setNewSubtaskText(e.target.value)}
+                      placeholder={t('Nueva subtarea...', 'New subtask...')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const txt = newSubtaskText.trim();
+                          if (!txt) return;
+                          setEditSubtasks((prev) => [...prev, { id: `st-${Date.now()}`, text: txt, done: false }]);
+                          setNewSubtaskText('');
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        const txt = newSubtaskText.trim();
+                        if (!txt) return;
+                        setEditSubtasks((prev) => [...prev, { id: `st-${Date.now()}`, text: txt, done: false }]);
+                        setNewSubtaskText('');
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
                 {editStatus === 'bloqueado' && (
                   <label>
                     {t('Motivo del bloqueo', 'Blocker reason')}

@@ -808,4 +808,149 @@ export function computeProjectPortfolioMetrics(
   };
 }
 
+/** Calcula débito total de una transferencia COP: recibido + GMF informado. */
+export function computeTransferDebit(receivedAmountCop: number, gmfCop: number): {
+  valid: boolean;
+  debitTotalCop: number;
+} {
+  if (
+    !Number.isFinite(receivedAmountCop) ||
+    receivedAmountCop <= 0 ||
+    !Number.isFinite(gmfCop) ||
+    gmfCop < 0
+  ) {
+    return { valid: false, debitTotalCop: 0 };
+  }
+  return {
+    valid: true,
+    debitTotalCop: Math.round(receivedAmountCop) + Math.round(gmfCop),
+  };
+}
+
+/** Detecta si una referencia ya existe en el historial de transferencias de la misma cuenta. */
+export function isDuplicateTransferRef(
+  reference: string,
+  originAccountId: string,
+  existing: Array<{ reference: string; originAccountId: string }>,
+): boolean {
+  const norm = reference.trim().toLowerCase();
+  if (!norm) return false;
+  return existing.some(
+    (t) =>
+      t.originAccountId === originAccountId &&
+      t.reference.trim().toLowerCase() === norm,
+  );
+}
+
+export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3 MB
+
+/** Valida tamaño de adjunto en Colibrí (rechaza archivo vacío o > 3 MB). */
+export function validateAttachmentMeta(
+  fileName: string,
+  sizeBytes: number,
+): { ok: true; isSpreadsheet: boolean } | { ok: false; reason: 'empty' | 'too_large' } {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return { ok: false, reason: 'empty' };
+  }
+  if (sizeBytes > MAX_ATTACHMENT_BYTES) {
+    return { ok: false, reason: 'too_large' };
+  }
+  const lower = fileName.toLowerCase();
+  const isSpreadsheet = /\.(xlsx|xls|csv|ods)$/.test(lower);
+  return { ok: true, isSpreadsheet };
+}
+
+/** Simulación pura del Funnel de distribución de un proyecto (no escribe pagos reales). */
+export function computeFunnelSplit(params: {
+  grossCop: number;
+  expensesCop: number;
+  reservePct: number;
+  shares: Array<{ memberId: string; pct: number }>;
+  baseMode: 'gross' | 'net';
+}): {
+  distributableCop: number;
+  reserveCop: number;
+  afterReserveCop: number;
+  totalSharePct: number;
+  allocations: Array<{ memberId: string; pct: number; amountCop: number }>;
+} {
+  const gross = Math.max(0, params.grossCop);
+  const exp = Math.max(0, params.expensesCop);
+  const distributableCop = params.baseMode === 'gross' ? gross : Math.max(0, gross - exp);
+  const safeReservePct = Math.min(100, Math.max(0, params.reservePct));
+  const reserveCop = Math.round((distributableCop * safeReservePct) / 100);
+  const afterReserveCop = Math.max(0, distributableCop - reserveCop);
+  const totalSharePct = params.shares.reduce((acc, s) => acc + Math.max(0, s.pct), 0);
+  const allocations = params.shares.map((s) => {
+    const pct = Math.max(0, s.pct);
+    return {
+      memberId: s.memberId,
+      pct,
+      amountCop: Math.round((afterReserveCop * pct) / 100),
+    };
+  });
+  return { distributableCop, reserveCop, afterReserveCop, totalSharePct, allocations };
+}
+
+/** Resumen financiero por proyecto (contrato, facturado, cobrado, gasto, pendiente y sin conversión). */
+export function computeProjectFinancialSummary(
+  projectId: string,
+  bills: InvoiceLike[],
+  allEntries: FinanceEntry[],
+): {
+  invoicedCop: number;
+  collectedCop: number;
+  pendingCop: number;
+  expenseCop: number;
+  teamPaidCop: number;
+  unconvertedCount: number;
+} {
+  const pBills = bills.filter((b) => b.project === projectId);
+  const invoicedCop = pBills.reduce((s, b) => s + b.total, 0);
+  const collectedCop = pBills.reduce((s, b) => s + b.paid, 0);
+  const pendingCop = Math.max(0, invoicedCop - collectedCop);
+
+  const pEntries = allEntries.filter((e) => e.archived_at === null && e.project_id === projectId);
+  let expenseCop = 0;
+  let teamPaidCop = 0;
+  let unconvertedCount = 0;
+  for (const e of pEntries) {
+    if (e.amount_cop === null) {
+      unconvertedCount += 1;
+      continue;
+    }
+    if (e.kind === 'gasto') expenseCop += e.amount_cop;
+    if (e.kind === 'pago_equipo') teamPaidCop += e.amount_cop;
+  }
+  return { invoicedCop, collectedCop, pendingCop, expenseCop, teamPaidCop, unconvertedCount };
+}
+
+/** Genera acta descargable en Markdown conservando proyecto, fecha y asistentes. */
+export function formatMeetingMarkdown(
+  meeting: {
+    id: string;
+    date: string;
+    title: string;
+    attendees: string[];
+    recap_md: string | null;
+    project_id: string | null;
+  },
+  projectName: string,
+  attendeeNames: string[],
+): string {
+  return [
+    `# ${meeting.title}`,
+    '',
+    `- **ID:** ${meeting.id}`,
+    `- **Fecha:** ${meeting.date}`,
+    `- **Ámbito / Proyecto:** ${projectName || 'Equipo completo'}`,
+    `- **Asistentes:** ${attendeeNames.length ? attendeeNames.join(', ') : 'Sin asignar'}`,
+    '',
+    '## Acta y acuerdos',
+    meeting.recap_md?.trim() || '_Sin notas registradas._',
+    '',
+  ].join('\n');
+}
+
+
 

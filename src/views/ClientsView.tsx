@@ -24,7 +24,7 @@ export function ClientsView({
   opportunities,
   onAddOpportunity,
 }: {
-  projects: PmProject[];
+  projects: Array<PmProject & { client_id?: string | null }>;
   tasks: import('@/app/admin/board/pm-types').PmTask[];
   quotes: QuoteItem[];
   clients: ClientRecord[];
@@ -182,7 +182,10 @@ export function ClientsView({
 
       {(view === 'all' || view === 'clients') &&
         visibleClients.map((cli) => {
-          const cliProjects = projects.filter((p) => p.client_name === cli.name);
+          // C1: Emparejar estrictamente por client_id (nunca por coincidencia de texto si existe ID)
+          const cliProjects = projects.filter((p) =>
+            p.client_id ? p.client_id === cli.id : false,
+          );
           const cliQuotes = quotes.filter((qt) => cliProjects.some((p) => p.id === qt.project));
           const dueNow = cli.nextFollowUp <= today;
 
@@ -257,18 +260,52 @@ export function ClientsView({
           {visibleOpps.length === 0 ? (
             <small>{t('No hay oportunidades que coincidan.', 'No matching opportunities.')}</small>
           ) : (
-            visibleOpps.map((o) => (
-              <div key={o.id} className="row">
-                <div className="row-main">
-                  <span className="row-title">{o.client_name} · {o.title}</span>
-                  <small>{o.note}</small>
+            visibleOpps.map((o) => {
+              const alreadyClient = clients.some((c) => c.name.toLowerCase() === o.client_name.toLowerCase());
+              return (
+                <div key={o.id} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{o.client_name} · {o.title}</span>
+                    <small>{o.note}</small>
+                  </div>
+                  <div className="actions" style={{ alignItems: 'center' }}>
+                    <span className="tag-chip info">{o.stage}</span>
+                    {!alreadyClient && (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => {
+                          const newCli: ClientRecord = {
+                            id: `cli-${Date.now()}`,
+                            name: o.client_name,
+                            contactName: t('Por definir', 'TBD'),
+                            email: '',
+                            phone: '',
+                            channel: 'whatsapp',
+                            nextFollowUp: date(2),
+                            followUpNote: o.title,
+                            status: 'seguimiento',
+                          };
+                          onChangeClients([newCli, ...clients]);
+                          setFollowUpNotice(
+                            t(
+                              `Prospecto "${o.client_name}" registrado como cliente (sin emitir factura ni proyecto público).`,
+                              `Prospect "${o.client_name}" promoted to client (no invoice or public portfolio item created).`,
+                            ),
+                          );
+                        }}
+                      >
+                        {t('Pasar a cliente', 'Promote to client')}
+                      </button>
+                    )}
+                    <a href="#quotes" className="btn sm ghost">
+                      {t('Cotizar', 'Quote')} <ArrowUpRight size={13} />
+                    </a>
+                    <small className="tabular">{o.created_at}</small>
+                  </div>
                 </div>
-                <div className="end">
-                  <span className="state-info">{o.stage}</span>
-                  <small className="tabular">{o.created_at}</small>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </section>
       )}
