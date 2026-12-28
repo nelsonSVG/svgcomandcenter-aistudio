@@ -2,6 +2,8 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde svgwebsite a113690 -->
 # Lee esto antes de iterar en SVG OS
 
+Nuevo encargo: [Empezar](EMPEZAR.md). Lee [los 19 recorridos del producto](RECORRIDOS-REALES.md) y completa la [matriz de paridad](PARIDAD-FUNCIONAL.md) antes de elegir qué implementar.
+
 **El diseño que aprueba el dueño en Google AI Studio es la especificación visual y de interacción.** El integrador conserva los componentes, estilos, orden de la información, nombres, acciones, atajos y estados. No los sustituye por una aproximación del panel anterior. Si una función necesita un servicio que no existe, se registra como pendiente, no como integrada.
 
 | Responsabilidad | Fuente |

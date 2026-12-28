@@ -1,6 +1,8 @@
 <!-- Origen: OpenCode · openai/gpt-6.3-astra · razonamiento: high · 2026-12-27 · sesión ses_d4a8e74e1ffe5M7chrjWZfyEbC · desde SVG OS a113690 -->
 # Continuidad del laboratorio
 
+**Antes de editar:** [encargo de paridad funcional](../INTEGRACION-SVG/EMPEZAR.md).
+
 0. [Transferencia obligatoria entre AI Studio y SVG](../INTEGRACION-SVG/README.md). No confundir una entrega con su aceptación en el producto.
 
 1. [Estado y recorridos](CONTEXT.md) y [decisiones](DECISIONS.md).
