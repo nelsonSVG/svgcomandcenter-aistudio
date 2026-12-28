@@ -2,7 +2,21 @@
 // Ampliado: AI Studio · Gemini · 2026-12-27 · pruebas para workspaceLogic (urgencia, avance honesto, caja, búsqueda RBAC)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_PROVIDERS, allowed, profiles, entries, payment, decide, newTask, projects, milestones, quotes, invoices } from '../src/demo.ts';
+import {
+  AI_PROVIDERS,
+  allowed,
+  buildSyntheticSignatureDirectory,
+  profileSyntheticEmails,
+  profiles,
+  entries,
+  payment,
+  decide,
+  newTask,
+  projects,
+  milestones,
+  quotes,
+  invoices,
+} from '../src/demo.ts';
 import { resolveSection } from '../src/app/admin/projects/lib/projectSheet.ts';
 import { quoteOptionAmounts } from '../src/app/admin/finance/lib/quoteOptions.ts';
 import { summarizeEntries } from '../src/lib/financeTypes.ts';
@@ -23,11 +37,13 @@ import {
   formatMeetingMarkdown,
   invoicesTotals,
   isDuplicateTransferRef,
+  orderSignaturesForMember,
   parseExpenseFromPrompt,
   projectProgress,
   resolveTrmForDate,
   selectOptimalModel,
   sortTasksByIntervention,
+  sumTaskMinutes,
   validateAttachmentMeta,
 } from '../src/lib/workspaceLogic.ts';
 
@@ -336,4 +352,43 @@ test('acta de reunión en Markdown conserva título, fecha, proyecto y asistente
   assert.match(md, /Tienda Atlas/);
   assert.match(md, /Luz, Mar/);
   assert.match(md, /Validar checkout\./);
+});
+test('C4a firmas: ruta accesible para todos, firma propia 2da sube a 1ra (case-insensitive) y me:null no marca ninguna', () => {
+  for (const p of profiles) {
+    assert.equal(allowed(p, 'signatures'), true);
+  }
+  const dir = buildSyntheticSignatureDirectory(profileSyntheticEmails.luz);
+  assert.equal(dir.signatures[1].email, 'luz.vega@example.invalid');
+  assert.equal(dir.me, 'LUZ.VEGA@example.invalid');
+
+  const ordered = orderSignaturesForMember(dir.me, dir.signatures);
+  assert.deepEqual(
+    ordered.map((x) => [x.key, x.isMine]),
+    [
+      ['luz-direccion', true],
+      ['mar-admin-comercial', false],
+      ['sol-finanzas', false],
+    ],
+  );
+
+  const noSession = orderSignaturesForMember(null, dir.signatures);
+  assert.deepEqual(
+    noSession.map((x) => [x.key, x.isMine]),
+    [
+      ['mar-admin-comercial', false],
+      ['luz-direccion', false],
+      ['sol-finanzas', false],
+    ],
+  );
+});
+test('registro de tiempo por tarea suma únicamente minutos válidos de la tarea indicada', () => {
+  const sample = [
+    { task_id: 't1', minutes: 45 },
+    { task_id: 't2', minutes: 90 },
+    { task_id: 't1', minutes: 30 },
+    { task_id: 't1', minutes: -10 },
+  ];
+  assert.deepEqual(sumTaskMinutes(sample, 't1'), { totalMinutes: 75, totalHours: 1.3 });
+  assert.deepEqual(sumTaskMinutes(sample, 't2'), { totalMinutes: 90, totalHours: 1.5 });
+  assert.deepEqual(sumTaskMinutes(sample, 't-none'), { totalMinutes: 0, totalHours: 0 });
 });

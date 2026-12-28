@@ -1,34 +1,36 @@
-<!-- Origen: AI Studio · Gemini · 2026-12-27 · funcionalidades pendientes tras auditoría de paridad -->
+<!-- Origen: AI Studio · Gemini · 2026-12-27 · funcionalidades pendientes tras auditoría de 28 rutas y 43 recursos -->
 # Funcionalidades pendientes para producción (`nelsonSVG/svgwebsite`)
 
-Este documento separa lo que ya quedó resuelto visual/funcionalmente en el laboratorio (`src/`) de lo que **requiere backend, seguridad, integraciones externas o rediseño de siguiente fase**.
+Este documento separa lo que ya quedó resuelto/simulado visualmente en el laboratorio de lo que **requiere backend, seguridad, integraciones externas o aprobación del propietario**.
 
 ## 1. Bloqueantes de backend y seguridad (prioridad alta)
 
-1. **Autenticación, sesiones y RBAC real en servidor**: el laboratorio usa `allowed()` y selector de perfil (`luz`/`sol`/`mar`/`rio`) solo como demostración visual. Producción debe validar cada consulta/mutación en Supabase RLS + Server Actions.
-2. **Persistencia real y transacciones**: tareas, subtareas, actas, notas, clientes, cotizaciones, contratos, cuentas, transferencias, movimientos, TRM por fecha, hilos y memoria de Colibrí deben persistir en PostgreSQL con restricciones de integridad (ej. `UNIQUE(origin_account_id, reference)` en transferencias).
-3. **Proxy de IA `/api/*` y bóveda cifrada por usuario**: no existen inputs de API keys en el navegador. El integrador debe implementar `/api/*`, cuotas duras (`50% / 80% / 100%`) y enrutamiento por capacidad (`fast`, `reasoning`, `multimodal`, `voice`).
-4. **API oficial de TRM diaria**: hoy `trmHistory` es una tabla local editable. Producción debe ingerir la TRM oficial (y fijar `trm_used` de forma inmutable al registrar cada movimiento en USD/EUR).
-5. **Códigos de acceso personales (`owner`)**: `StudioView` muestra únicamente etiquetas conceptuales sin generar secretos reales. Producción requiere hash seguro (`argon2`/`scrypt`), expiración, rotación y revocación auditada.
+1. **Autenticación, sesiones y RBAC real en servidor (`/admin/login`, `/admin/users`)**: el laboratorio solo muestra vista previa sintética de acceso y conmutador de perfil (`allowed()`). Producción debe validar cada ruta, acción y vista en Supabase RLS + Server Actions.
+2. **Servicio real de firmas de correo C4a (`GET /api/admin/signatures`)**: `SignaturesDirectoryView.tsx` recibe props estáticas sintéticas (`@example.invalid`). El integrador debe conectarlo al endpoint autenticado, devolver `401` sin sesión, cabecera privada sin caché y las plantillas HTML oficiales.
+3. **Proxy de IA `/api/*` y bóveda cifrada por usuario (`/admin/ai`, `pm_ai_keys`)**: en el laboratorio `Simular prueba de conexión` devuelve fallo simulado y no existen inputs de API keys. Producción requiere bóveda cifrada por usuario, prueba real server-side y cuotas duras (`50% / 80% / 100%`).
+4. **Persistencia transaccional en PostgreSQL** de las tablas operativas y comerciales (`pm_projects`, `pm_tasks`, `pm_time_entries`, `pm_comments`, `pm_activity`, `pm_notes`, `pm_meetings`, `pm_quote_pages`, `clients`, `leads`, `quotes`, `quote_options`, `invoices`, `invoice_payments`, `invoice_sequences`, `finance_entries`, `transfer_reviews`, `services`, `testimonials`).
+5. **API oficial de TRM diaria**: `trmHistory` sigue siendo tabla local editable.
+6. **Códigos de acceso personales (`team_access_codes`)**: hoy solo se simulan etiquetas, rotación y revocación sin generar secretos.
 
 ## 2. Integraciones externas pendientes
 
-- **DocuSeal / firma electrónica legal (C4)**: hoy el modal `Solicitar firma de contrato` simula estados en memoria. Falta emisión de sobres reales, enlaces firmados de un solo uso y webhook de confirmación.
-- **Resend / correo electrónico (C3)** y **WhatsApp API**: hoy `ShareDocModal` genera borradores copiables. Falta envío real con registro de entrega, reintento y manejo de errores.
-- **Transcripción de voz y OCR / parsers reales (A2)**: falta Groq Whisper / DeepSeek ASR para notas de voz y extracción estructurada real de Excel (selección de hoja real) y PDF (MarkItDown + OCR).
-- **Telegram bot + webhook seguro (A3)**: en `AccountView` figura explícitamente como `Desconectado`.
-- **Suscripción viva de calendario (T5)**: hoy existe exportación `.ics` estática (`svg-os-calendario.ics`). Falta feed autenticado `webcal://` con token revocable y OAuth bidireccional con Google/Apple Calendar.
-- **Facturación electrónica DIAN y PDF server-side (C5)**: los perfiles `personal_bill` / empresa futura están separados de la caja interna, pero falta motor PDF y consecutivo fiscal real.
+- **DocuSeal (C4b)**: reutilizar `src/app/api/admin/docuseal/sign/route.ts` en `svgwebsite`; no contratar proveedor paralelo.
+- **Resend / correo (C3)** y **WhatsApp API**.
+- **Transcripción de voz (Groq Whisper / DeepSeek ASR)** y **parsers OCR / Excel / PDF (A2)**.
+- **Telegram (`telegram_groups`, `telegram_topics`, `telegram_group_members`)**: solo estructura conceptual de solo lectura; el bot y webhook viven en servidor (`Desconectado`).
+- **Feed vivo `webcal://` y OAuth Google/Apple Calendar (T5)**.
+- **PDF server-side y facturación electrónica DIAN (C5)**.
 
-## 3. Automatizaciones y reglas de negocio (F6)
+## 3. Tablas reservadas / solo servidor
 
-- El panel `Automatizaciones y reglas previstas` en `#finance` es únicamente informativo. Faltan workers/cron jobs reales para recordatorios de cobro, captura de TRM diaria, alertas de vencimiento y hard-cap de presupuesto IA.
+`agent_db_log`, `audit_log`, `instagram_config`, `pm_ai_keys` y `team_access_codes` nunca exponen credenciales ni registros crudos al navegador del laboratorio.
 
-## 4. Módulo estratégico fuera del alcance de esta iteración
+## 4. Hoja de ruta estratégica fuera de esta iteración
 
-- Rediseño vendedor del front-end público de **SVG Visual** (home, portafolio, casos de éxito, blog comercial y retratos creativos del equipo).
-- **Studio Creator agéntico** para carruseles y publicaciones de redes sociales.
-- **Ecosistema Selva / LMS** (SVG Visual pertenece a la marca madre Selva).
+- Rediseño del front-end público de **SVG Visual** (home, portafolio, casos de éxito, blog comercial y retratos del equipo).
+- **Studio Creator agéntico** y **Ecosistema Selva / LMS**.
 - Analíticas reales (GA4, Meta Pixel, Search Console).
 
-*(Ver también `HANDOFF/PENDING.md`.)*
+## 5. Artefactos excluidos
+
+- **NO transferir** `public/sw.js` ni `public/assets/aistudio/` a `nelsonSVG/svgwebsite`.

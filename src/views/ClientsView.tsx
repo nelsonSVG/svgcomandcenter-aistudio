@@ -1,6 +1,7 @@
 // Origen: AI Studio · Gemini · 2026-12-27 · clientes editables, oportunidades y cola de follow-ups automáticos (WhatsApp / correo)
 import { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpRight,
   BellRing,
   Mail,
@@ -12,7 +13,8 @@ import {
 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
 import type { PmProject } from '@/app/admin/board/pm-types';
-import { date, type ClientRecord, type Opportunity, type QuoteItem } from '@/demo';
+import { formatCop } from '@/app/admin/finance/lib/financeUi';
+import { date, type ClientRecord, type InvoiceRecord, type Opportunity, type QuoteItem } from '@/demo';
 import { projectProgress } from '@/lib/workspaceLogic';
 
 export function ClientsView({
@@ -23,6 +25,8 @@ export function ClientsView({
   onChangeClients,
   opportunities,
   onAddOpportunity,
+  bills = [],
+  canViewFinance = false,
 }: {
   projects: Array<PmProject & { client_id?: string | null }>;
   tasks: import('@/app/admin/board/pm-types').PmTask[];
@@ -31,11 +35,14 @@ export function ClientsView({
   onChangeClients: (next: ClientRecord[]) => void;
   opportunities: Opportunity[];
   onAddOpportunity: (opp: Opportunity) => void;
+  bills?: InvoiceRecord[];
+  canViewFinance?: boolean;
 }) {
   const { t } = useAdminI18n();
   const today = date();
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'all' | 'clients' | 'opportunities'>('all');
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [creatingOpp, setCreatingOpp] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientRecord | null>(null);
   const [followUpNotice, setFollowUpNotice] = useState('');
@@ -52,6 +59,106 @@ export function ClientsView({
   const visibleOpps = opportunities.filter(
     (o) => !q || o.client_name.toLowerCase().includes(q) || o.title.toLowerCase().includes(q),
   );
+
+  const selectedClient = selectedClientId ? clients.find((c) => c.id === selectedClientId) ?? null : null;
+
+  if (selectedClient) {
+    const cliProjects = projects.filter((p) => (p.client_id ? p.client_id === selectedClient.id : false));
+    const cliQuotes = quotes.filter((qt) => cliProjects.some((p) => p.id === qt.project));
+    const cliBills = canViewFinance ? bills.filter((b) => cliProjects.some((p) => p.id === b.project)) : [];
+    return (
+      <div className="stack">
+        <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <button type="button" className="btn sm" onClick={() => setSelectedClientId(null)}>
+            <ArrowLeft size={14} aria-hidden="true" /> {t('Volver a clientes', 'Back to clients')}
+          </button>
+          <div className="actions">
+            <button type="button" className="btn sm" onClick={() => { setEditingClient(selectedClient); setSelectedClientId(null); }}>
+              <Pencil size={13} aria-hidden="true" /> {t('Editar cliente', 'Edit client')}
+            </button>
+            <a href="#quotes" className="btn sm primary">
+              {t('Ir a cotizaciones', 'Go to quotes')} <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+
+        <section className="panel stack-sm">
+          <span className="panel-eyebrow">{t('Ficha de cliente', 'Client detail')} · {selectedClient.id}</span>
+          <h2>{selectedClient.name}</h2>
+          <small>{selectedClient.contactName} · {selectedClient.email || t('Sin correo', 'No email')} · {selectedClient.phone || t('Sin teléfono', 'No phone')}</small>
+          <div className="callout">
+            <BellRing size={15} aria-hidden="true" />
+            <div className="row-main">
+              <strong>{t('Próximo seguimiento', 'Next follow-up')}: {selectedClient.nextFollowUp}</strong>
+              <small>{selectedClient.followUpNote}</small>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel stack-sm">
+          <h3>{t(`Proyectos vinculados por ID (${cliProjects.length})`, `Projects linked by ID (${cliProjects.length})`)}</h3>
+          {cliProjects.length === 0 ? (
+            <small>{t('Aún no hay proyectos enlazados con client_id.', 'No projects linked by client_id yet.')}</small>
+          ) : (
+            cliProjects.map((p) => {
+              const prog = projectProgress(tasks, p.id, today);
+              return (
+                <a className="row" href={`#projects/${p.id}`} key={p.id}>
+                  <div className="row-main">
+                    <span className="row-title">{p.name}</span>
+                    <small>{p.description}</small>
+                  </div>
+                  <div className="end tabular">
+                    <span>{prog.pct === null ? t('Sin tareas', 'No tasks') : `${prog.done}/${prog.total}`}</span>
+                    <small>{prog.pct === null ? '—' : `${prog.pct}%`}</small>
+                  </div>
+                </a>
+              );
+            })
+          )}
+        </section>
+
+        <section className="panel stack-sm">
+          <h3>{t(`Cotizaciones (${cliQuotes.length})`, `Quotes (${cliQuotes.length})`)}</h3>
+          {cliQuotes.length === 0 ? (
+            <small>{t('Sin cotizaciones asociadas todavía.', 'No quotes associated yet.')}</small>
+          ) : (
+            cliQuotes.map((qt) => (
+              <a className="row" href="#quotes" key={qt.id}>
+                <div className="row-main">
+                  <span className="row-title">{qt.id} · {qt.name}</span>
+                  <small>{qt.status} · {qt.currency} · {t('Vigencia', 'Valid until')} {qt.valid_until}</small>
+                </div>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            ))
+          )}
+        </section>
+
+        {canViewFinance && (
+          <section className="panel stack-sm">
+            <h3>{t(`Documentos de cobro (${cliBills.length})`, `Billing documents (${cliBills.length})`)}</h3>
+            {cliBills.length === 0 ? (
+              <small>{t('Sin cuentas de cobro ni facturas emitidas.', 'No billing notes or invoices issued.')}</small>
+            ) : (
+              cliBills.map((b) => (
+                <a className="row" href="#invoices" key={b.id}>
+                  <div className="row-main">
+                    <span className="row-title">{b.id} · {b.issuer}</span>
+                    <small>{t('Vence', 'Due')} {b.due}</small>
+                  </div>
+                  <div className="end tabular">
+                    <strong>{formatCop(b.total - b.paid)} COP</strong>
+                    <small>{t('Pendiente', 'Pending')}</small>
+                  </div>
+                </a>
+              ))
+            )}
+          </section>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
@@ -198,6 +305,9 @@ export function ClientsView({
                   <small>{cli.contactName} · {cli.email} · {cli.phone}</small>
                 </div>
                 <div className="actions">
+                  <button type="button" className="btn sm primary" onClick={() => setSelectedClientId(cli.id)}>
+                    {t('Ver ficha', 'View detail')}
+                  </button>
                   <button type="button" className="btn sm" onClick={() => setEditingClient(cli)}>
                     <Pencil size={13} /> {t('Editar', 'Edit')}
                   </button>

@@ -1,35 +1,17 @@
-<!-- Origen: AI Studio · Gemini · 2026-12-27 · inventario de componentes y módulos transferibles -->
+<!-- Origen: AI Studio · Gemini · 2026-12-27 · mapa de componentes transferibles y exclusiones -->
 # Componentes transferibles a `nelsonSVG/svgwebsite`
 
-Referencia exacta de qué trasladar fielmente, qué adaptar a Next.js App Router + Supabase y qué **no** debe subirse al repositorio oficial.
-
-## 1. Transferir fielmente (núcleo visual y lógica pura)
-
-| Archivo en laboratorio | Tipo | Notas de transferencia |
-|---|---|---|
-| `src/lib/workspaceLogic.ts` | Lógica pura TS | Reutilizable tal cual (sin dependencias React/browser): `computeTransferDebit`, `isDuplicateTransferRef`, `validateAttachmentMeta`, `MAX_ATTACHMENT_BYTES`, `computeFunnelSplit`, `computeProjectFinancialSummary`, `formatMeetingMarkdown`, `resolveTrmForDate`, `convertWithTrm`, `calculateGmf`, `projectProgress`, `sortTasksByIntervention`, `buildGlobalSearchResults`, `buildNotifications`, `deriveThreadTitle`, `parseExpenseFromPrompt`, `selectOptimalModel`. |
-| `src/style.css` | Tokens y estilos | Transferir variables CSS de modo claro/oscuro, paleta viva (`#1f6bff`, `#ff5c00`, `#00b894`, `#deeb00`), tipografías locales (`Syne` + `Poppins`), dock lateral no solapante, `html[data-font-scale]`, chips `.assignee-chips`, `.subtask-list`, y regla `flex: '1 1 260px'` para cabeceras responsive. |
-| `public/brand/svg/*`, `public/fonts/*`, `public/colibri-192.png` | Assets locales | Verificar que no existan ya en `svgwebsite` antes de sobrescribir. |
-
-## 2. Adaptar a Next.js + Supabase (UI y contratos de estado)
-
-| Archivo en laboratorio | Destino sugerido en `svgwebsite` | Cambios requeridos al integrar |
-|---|---|---|
-| `src/views/ProjectsView.tsx` | Ruta `/admin/projects` / tablero | Reemplazar estado en memoria por hooks/Server Actions (`onSaveMeeting`, `onChangeNotes`, `onMoveStatus`, `onQuickCreateTask`, `onCreateProject`). Conservar vistas Portafolio, Tablero, Lista, Cronograma, Reuniones y Notas. |
-| `src/views/ProjectDetailView.tsx` | `/admin/projects/[id]` | Conectar memoria de proyecto y relación estricta por `client_id` / `project_id`. |
-| `src/views/ClientsView.tsx` | `/admin/clients` | Conectar CRUD real y conversión transaccional de oportunidad → cliente. Mantener enlace estricto por `client_id`. |
-| `src/views/QuotesView.tsx` | `/admin/quotes` | Conectar `ShareDocModal` a Resend/WhatsApp API y modal de contrato a DocuSeal. Mantener `C-01` excluyente, `C-02` `null` y simulador `SELVA Care` sin `$$`. |
-| `src/Finance.tsx` | `/admin/finance/*` | Separar en subrutas si Next.js lo prefiere (`finance`, `invoices`, `entries`, `accounts`, `team`). Conectar `Funnel` (F2) como simulación pura, GMF 3 estados (F3), `Revisión de transferencias` con restricción única (F4), `Perfiles bancarios` separados (C5) y `TRM` real (F5). |
-| `src/Colibri.tsx` | Dock global + `/admin/colibri` | Sustituir `buildReply` local por `fetch('/api/colibri/chat')`, parsers reales de adjuntos y transcripción de voz. Conservar `draftsByThread`, icono `KeyRound` y prompt económico bloqueado por defecto. |
-| `src/views/AccountView.tsx` | `/admin/account` | Persistir `displayName`, `title`, `fontScale`, `emailSignature`, `avatar` y `showOnPublicSite`. Mantener tarjeta `Telegram` honesta hasta conectar webhook real. |
-| `src/views/StudioView.tsx` | `/admin/studio` / `/admin/users` | Conectar rotación real de códigos de acceso solo para `owner` en servidor. |
-| `src/app/admin/board/CalendarView.tsx` | `/admin/calendar` | Conectar `mineOnly`, `projectFilter` y `onSubscribe` a endpoint real `webcal://` + OAuth. |
-
-## 3. NO transferir a `nelsonSVG/svgwebsite`
-
-- **`src/demo.ts`** (solo datos sintéticos y contratos de ejemplo; no mezclar con producción).
-- **`src/main.tsx`** (shell Vite por hash; conservar solo como referencia de composición del dock no solapante y `TaskModal`).
-- **Selector de perfil (`luz`/`sol`/`mar`/`rio`) y banner `Datos ficticios`**.
-- **`public/sw.js` y `public/assets/aistudio/`** (artefactos del laboratorio local; advertencia explícita heredada de `INTEGRACION-SVG/ESTADO.md`).
-- **`INTEGRACION-SVG/entregas/*.png`** (mantenerlas en documentación; no copiar a `public/`).
-- **`test/contract.mjs`** (referencia útil para portar tests a Vitest/Node test en `svgwebsite`, no copiar datos ficticios a rutas runtime).
+| Archivo en laboratorio | Rol | Transferible | Notas de adaptación a Next.js + Supabase |
+|---|---|---|---|
+| `src/views/SignaturesDirectoryView.tsx` | **C4a** Directorio oficial de firmas de correo | **Sí (prioritario)** | Sustituir props sintéticas por fetch autenticado a `GET /api/admin/signatures` (`401` sin sesión, `no-store`); retirar el selector de estados de prueba del laboratorio. |
+| `src/lib/workspaceLogic.ts` | Lógica pura (`orderSignaturesForMember`, `sumTaskMinutes`, `computeTransferDebit`, `isDuplicateTransferRef`, `computeFunnelSplit`, `computeProjectFinancialSummary`, `formatMeetingMarkdown`, `validateAttachmentMeta`, `resolveTrmForDate`) | **Sí** | Portar tal cual junto con pruebas unitarias (`test/contract.mjs`). |
+| `src/views/ClientsView.tsx` | Clientes, prospectos y **ficha dedicada por `client_id`** | **Sí** | Conectar props `clients`, `projects`, `quotes`, `bills`, `canViewFinance` desde Server Components / Supabase. |
+| `src/views/QuotesView.tsx` | Cotizaciones, **Páginas / Propuestas (`pm_quote_pages`)**, edición por ID, `ShareDocModal` (C3), **C4b (DocuSeal)** y `SELVA Care` | **Sí** | Reutilizar `/api/admin/docuseal/sign` para C4b; conectar `pm_quote_pages` y `quotes` reales. |
+| `src/views/ProjectsView.tsx` | Home de Portafolio, Kanban, Lista, Cronograma, Reuniones, Notas, **Actividad (`pm_activity`)** y **Edición por ID** | **Sí** | Conectar mutaciones y consultas reales por `project_id`. |
+| `src/views/ProjectDetailView.tsx` | Ficha operativa de proyecto por ID y memoria | **Sí** | Proteger pestaña financiera desde servidor según capacidad `finance`. |
+| `src/views/StudioView.tsx` | Miembros/roles/protección de `owner`, vista previa `/admin/login`, **Servicios del sitio** y **Testimonios** | **Sí** | Conectar `/admin/services`, `/admin/testimonials` y rotación real de códigos (`team_access_codes`) en servidor. |
+| `src/views/AccountView.tsx` | Perfil personal (`fontScale`, `emailSignature` separada de C4a/C4b, PWA, Telegram desconectado) | **Sí** | Conectar tabla `pm_members` y estado real del bot de Telegram. |
+| `src/Colibri.tsx` | Multi-chat, dock lateral no solapante, adjuntos, voz, prompt bloqueado, **prueba fallida/desconexión IA** | **Sí** | Conectar proxy servidor `/api/*`, OCR/ASR real y persistencia `colibri_messages`/`colibri_proposals`. |
+| `src/Finance.tsx` | **F1–F6**, edición de metadatos de factura, **Perfiles bancarios C5** editables, transferencias y bitácora | **Sí** | Sustituir estado local por SQL/RPC reales y `invoice_sequences` del servidor. |
+| `src/demo.ts` | Escenarios sintéticos (`Datos ficticios`) | **No** | Exclusivo del laboratorio; nunca llevar datos falsos a producción. |
+| `public/sw.js` y `public/assets/aistudio/` | Artefactos del laboratorio | **NO TRANSFERIR** | Advertencia explícita heredada de `ESTADO.md`. |

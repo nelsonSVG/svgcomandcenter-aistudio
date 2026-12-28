@@ -1,30 +1,20 @@
-<!-- Origen: AI Studio · Gemini · 2026-12-27 · catálogo de acciones, callbacks y eventos del laboratorio -->
-# Acciones, callbacks y eventos
+<!-- Origen: AI Studio · Gemini · 2026-12-27 · catálogo de acciones y eventos del laboratorio -->
+# Acciones y eventos (simulados en memoria vs. servidor)
 
-Listado de interacciones cableadas en el laboratorio y su equivalencia requerida en `nelsonSVG/svgwebsite`. **Todas las acciones mutables aquí son `simuladas` en memoria React**, salvo las descargas de archivos locales (`.md`, `.ics`, `.csv`).
-
-| Módulo / Vista | Acción / callback | Efecto en laboratorio | Persistencia / contrato servidor en `svgwebsite` |
+| Acción / Evento | Origen | Efecto en laboratorio | Equivalente en `nelsonSVG/svgwebsite` |
 |---|---|---|---|
-| `ProjectsView` | `onSaveMeeting(meeting)` | Crea/edita acta en `meetingsList` (`main.tsx`) | `upsertMeeting()` + RLS por proyecto |
-| `ProjectsView` | Descargar `.md` | Genera y descarga Markdown vía `formatMeetingMarkdown()` | Mantener descarga local o servir `/api/meetings/:id/export` |
-| `ProjectsView` | `onChangeNotes(notes)` | Publicar nota, vincular/desvincular tarea, responder, archivar sin borrar tarea | Tabla `pm_notes` + `pm_note_replies` + soft-archive |
-| `ProjectsView` | `onMoveStatus(taskId, status)` | Mueve tarjeta en Kanban / actualiza `completed_at` | `updateTaskStatus()` transaccional |
-| `ProjectsView` | `onQuickCreateTask(task)` | Alta rápida en columna Kanban | `createTask()` validando proyecto y permisos |
-| `ProjectsView` | `onCreateProject(project)` | Añade proyecto con color vivo | `createProject()` con `client_id` obligatorio cuando aplique |
-| `TaskModal` (`main.tsx`) | `save(task)` | Actualiza título, proyecto, fecha, estado, prioridad, `assignee_ids[]`, `estimate_hours`, `quote_number`, `subtasks[]`, `blocked_by`, `detail` | `saveTask()` + auditoría de cambios |
-| `CalendarView` | `onToggleMine` / `onProjectFilter` | Filtra tareas propias manteniendo hitos visibles | Query params / filtro en servidor |
-| `CalendarView` | `onSubscribe` | Descarga estática `svg-os-calendario.ics` | Feed `webcal://` con token revocable + OAuth |
-| `ClientsView` | `Pasar a cliente` | Convierte oportunidad en cliente sin crear factura ni ítem público | Transacción `convertOpportunityToClient()` |
-| `QuotesView` | `+ Nueva cotización` | Crea borrador (`manual` / `custom_code` / `assisted`), precio en blanco = `null` | `createQuote()` con `options` excluyentes |
-| `QuotesView` | `ShareDocModal` | Muestra borradores WhatsApp/Correo copiables; cerrar **no** cambia estado; botón manual `Marcar enviada` | Resend / WhatsApp API + auditoría |
-| `QuotesView` | `Solicitar firma de contrato` | Simula estado de sobre en cliente; bloquea regeneración si `firmado` | Integración DocuSeal + webhook HMAC |
-| `Finance` (`#accounts`) | `Registrar revisión (demo)` | Valida `computeTransferDebit` y `isDuplicateTransferRef`; guarda en historial sin crear gasto duplicado | `createTransferReview()` con `UNIQUE(origin_account_id, reference)` |
-| `Finance` (`#invoices`) | Registrar abono parcial | Usa `payment()` sin sobregiro; actualiza saldo en caja `DEMO-01` una sola vez | `recordInvoicePayment()` transaccional |
-| `Finance` (`#team`) | `Funnel de distribución` | Recalcula `computeFunnelSplit` en vivo (solo simulación) | Opcional: guardar escenarios sin emitir pagos |
-| `Finance` (`#team`) | `Ver historial` | Filtra movimientos por miembro | Filtro SQL por `member_id` / `paid_by` |
-| `Finance` (`#entries`) | Guardar gasto / aplicar TRM | Resuelve tasa con `resolveTrmForDate` y registra evento en `auditLog` | Ingesta oficial de TRM + `trm_used` inmutable |
-| `Colibri` | Escribir en compositor | Guarda borrador en `draftsByThread[activeThreadId]` | Opcional: persistencia local por hilo |
-| `Colibri` | Adjuntar archivo | Valida `validateAttachmentMeta` (`> 0 B` y `<= 3 MB`), ofrece selector hoja Excel simulado | Subida a bucket privado + parser real en servidor |
-| `Colibri` | Confirmar propuesta | Solo 1 decisión por propuesta; aprobar gasto lo inserta en `liveEntries` y `auditLog` | Tool execution server-side con confirmación explícita |
-| `AccountView` | Cambiar `fontScale` | Aplica `document.documentElement.dataset.fontScale` (`normal`/`large`/`xlarge`) | Preferencia de perfil en BD |
-| `AccountView` | Editar `emailSignature` | Actualiza firma de correo en memoria (distinta de contrato) | Guardar en `profiles.email_signature` |
+| `orderSignaturesForMember(me, signatures)` | `SignaturesDirectoryView.tsx` (`#signatures`) | Ordena la firma propia primero (case-insensitive) sin alterar el orden del resto; `me: null` no marca ninguna. | Adaptador leyendo `GET /api/admin/signatures` (`401` sin sesión, `no-store`). |
+| `Copiar firma` / `HTML` / `Ver código` | `SignaturesDirectoryView.tsx` | `ClipboardItem` (`text/html` + `text/plain`) con fallback honesto; copia texto plano; `<textarea readOnly>`. Confirmación por ficha solo tras éxito. | Igual en cliente; sin envío de correos. |
+| Cambiar estado simulado C4a (`ready`/`no_me`/`empty`/`loading`/`unauthorized`/`error`) | `SignaturesDirectoryView.tsx` | Exclusivo del laboratorio para probar UX de errores y carga. | Retirar selector en producción y enlazar estados reales de red/sesión. |
+| `Ver ficha` cliente | `ClientsView.tsx` (`#clients`) | Abre detalle por `client_id` con proyectos, cotizaciones y cobros (solo con `canViewFinance`). | Ruta `/admin/billing/clients/[id]`. |
+| Crear/editar página de propuesta (`pm_quote_pages`) + `Previsualizar` | `QuotesView.tsx` (`#quotes`) | CRUD en memoria y vista previa aislada `<iframe sandbox="">`; no publica externamente. | `/admin/propuestas` en servidor. |
+| `Editar` cotización | `QuotesView.tsx` (`#quotes`) | Actualiza metadatos y opciones excluyentes preservando `id` y precios `null`. | `/admin/quotes/[id]/edit`. |
+| `Solicitar firma` (**C4b**) | `QuotesView.tsx` (`#quotes`) | Simula estados `pendiente_firma`/`firmado` con aviso enlace cliente vs. interno; bloquea regeneración si `firmado`. | Reutilizar `/api/admin/docuseal/sign`. |
+| `Editar` proyecto | `ProjectsView.tsx` (`#projects`) | Actualiza `pm_projects` preservando `id`; cancelar no muta; añade evento a `pm_activity`. | `/admin/projects/edit/[id]`. |
+| `Agregar tiempo` / `Comentar` en tarea | `src/main.tsx` (`TaskModal`) | Suma `pm_time_entries` (`sumTaskMinutes`) y agrega `pm_comments` (distinto de Notas y Colibrí) registrando en `pm_activity`. | Server Actions `pm_time_entries`, `pm_comments`, `pm_activity`. |
+| `Editar metadatos` factura / `Perfiles bancarios C5` | `src/Finance.tsx` | Edita en memoria conservando `id` e histórico de pagos; aviso explícito de no alterar emitidas. | `/admin/billing/invoices/[id]/edit` y `/admin/billing/payment-details`. |
+| `Rotar` / `Revocar` etiqueta · cambiar rol no propietario | `StudioView.tsx` (`#users`) | Simulación en memoria con **protección explícita de `owner`**. Nunca genera secretos. | `/admin/users` + `team_access_codes` hasheados en servidor. |
+| `Vista previa de acceso` | `StudioView.tsx` (`#users`) | Muestra estados sintéticos de código, contraseña, recuperación y recordar sesión. | `/admin/login`. |
+| CRUD Servicios del sitio y Testimonios | `StudioView.tsx` (`#users`) | Gestión en memoria; testimonios marcados `Ejemplo sintético`, sin publicación externa. | `/admin/services`, `/admin/services/new`, `/admin/services/edit/[id]`, `/admin/testimonials`. |
+| `Simular prueba de conexión` / `Desconectar proveedor` | `Colibri.tsx` (`#colibri`) | Simula fallo/reintento sin consultar red ni pedir claves; desconexión reversible en sesión. | `/admin/ai` vía proxy servidor `/api/*`. |
+| Exportar `.md` (actas) / `.ics` (calendario) / `.csv` (informes/bitácora) | `ProjectsView.tsx`, `main.tsx`, `Finance.tsx` | Descargas locales reales en el navegador. | Mantener o respaldar desde servidor. |

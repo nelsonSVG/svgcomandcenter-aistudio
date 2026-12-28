@@ -11,6 +11,7 @@ import {
   FileText,
   Flag,
   FolderKanban,
+  History,
   LayoutGrid,
   List,
   MessageSquare,
@@ -38,6 +39,8 @@ import {
   date,
   members,
   newTask,
+  type ActivityEventRecord,
+  type ClientRecord,
   type ProjectMemory,
   type ProjectWorkflowStage,
 } from '@/demo';
@@ -70,7 +73,7 @@ const WORKFLOW_STAGE_LABEL: Record<ProjectWorkflowStage, { es: string; en: strin
 };
 
 export type ProjectsFilterState = {
-  mode: 'cards' | 'board' | 'list' | 'timeline' | 'meetings' | 'notes';
+  mode: 'cards' | 'board' | 'list' | 'timeline' | 'meetings' | 'notes' | 'activity';
   search: string;
   projectId: string;
   ownerId: string;
@@ -119,6 +122,9 @@ export function ProjectsView({
   onQuickCreateTask,
   onMoveStatus,
   onCreateProject,
+  onUpdateProject,
+  clients = [],
+  activityLog = [],
 }: {
   projects: PmProject[];
   tasks: PmTask[];
@@ -137,6 +143,9 @@ export function ProjectsView({
   onQuickCreateTask?: (task: PmTask) => void;
   onMoveStatus: (taskId: string, status: PmTaskStatus) => void;
   onCreateProject: (project: PmProject) => void;
+  onUpdateProject?: (project: PmProject) => void;
+  clients?: ClientRecord[];
+  activityLog?: ActivityEventRecord[];
 }) {
   const { t, lang } = useAdminI18n();
   const today = date();
@@ -147,6 +156,7 @@ export function ProjectsView({
   const [projClient, setProjClient] = useState('');
   const [projDesc, setProjDesc] = useState('');
   const [projColor, setProjColor] = useState<string>(VIVID_PROJECT_COLORS[1].hex);
+  const [editingProject, setEditingProject] = useState<PmProject | null>(null);
   const [quickDrafts, setQuickDrafts] = useState<Partial<Record<PmTaskStatus, string>>>({});
 
   // T3: Meetings state
@@ -399,6 +409,103 @@ export function ProjectsView({
         </form>
       )}
 
+      {editingProject && (
+        <form
+          className="panel stack-sm"
+          aria-label={t('Editar proyecto', 'Edit project')}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!editingProject.name.trim()) return;
+            onUpdateProject?.({
+              ...editingProject,
+              name: editingProject.name.trim(),
+              client_name: editingProject.client_name?.trim() || t('Cliente interno', 'Internal client'),
+              description: editingProject.description?.trim() || '',
+            });
+            setEditingProject(null);
+          }}
+        >
+          <div className="title">
+            <div>
+              <h3>{t(`Editar proyecto · ${editingProject.id}`, `Edit project · ${editingProject.id}`)}</h3>
+              <small>
+                {t(
+                  'Operaciones internas (pm_projects). Distinto del portafolio público del sitio web (/admin/projects).',
+                  'Internal operations (pm_projects). Distinct from the public website portfolio (/admin/projects).',
+                )}
+              </small>
+            </div>
+            <button type="button" className="btn sm ghost icon" aria-label={t('Cerrar edición', 'Close edit')} onClick={() => setEditingProject(null)}>
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="dialog-grid-2">
+            <label>
+              {t('Nombre del proyecto', 'Project name')}
+              <input
+                required
+                value={editingProject.name}
+                onChange={(e) => setEditingProject({ ...editingProject, name: e.target.value })}
+              />
+            </label>
+            <label>
+              {t('Cliente', 'Client')}
+              <input
+                list="proj-clients-datalist"
+                value={editingProject.client_name ?? ''}
+                onChange={(e) => setEditingProject({ ...editingProject, client_name: e.target.value })}
+              />
+              <datalist id="proj-clients-datalist">
+                {clients.map((c) => (
+                  <option key={c.id} value={c.name} />
+                ))}
+              </datalist>
+            </label>
+          </div>
+          <div className="dialog-grid-2">
+            <label>
+              {t('Etapa operativa', 'Operational stage')}
+              <select
+                value={editingProject.stage ?? 'activo'}
+                onChange={(e) => setEditingProject({ ...editingProject, stage: e.target.value as PmProject['stage'] })}
+              >
+                <option value="cotizacion">{t('Cotización', 'Quote')}</option>
+                <option value="activo">{t('Activo', 'Active')}</option>
+                <option value="pausa">{t('En pausa', 'Paused')}</option>
+                <option value="entregado">{t('Entregado', 'Delivered')}</option>
+              </select>
+            </label>
+            <label>
+              {t('Descripción', 'Description')}
+              <input
+                value={editingProject.description ?? ''}
+                onChange={(e) => setEditingProject({ ...editingProject, description: e.target.value })}
+              />
+            </label>
+          </div>
+          <div className="proj-color-swatches" role="radiogroup" aria-label={t('Color del proyecto', 'Project color')}>
+            {VIVID_PROJECT_COLORS.map((sw) => (
+              <button
+                key={sw.hex}
+                type="button"
+                role="radio"
+                aria-checked={editingProject.color === sw.hex}
+                aria-label={lang === 'es' ? sw.labelEs : sw.labelEn}
+                className={`proj-color-swatch${editingProject.color === sw.hex ? ' is-selected' : ''}`}
+                style={{ background: sw.hex }}
+                onClick={() => setEditingProject({ ...editingProject, color: sw.hex })}
+              />
+            ))}
+          </div>
+          <div className="actions">
+            <button type="submit" className="btn primary">{t('Guardar cambios', 'Save changes')}</button>
+            <button type="button" className="btn ghost" onClick={() => setEditingProject(null)}>
+              {t('Cancelar', 'Cancel')}
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="filter-bar" role="search" aria-label={t('Filtros de proyectos y tareas', 'Project and task filters')}>
         <label className="search-field">
           <span className="line" style={{ gap: 6 }}>
@@ -504,6 +611,9 @@ export function ProjectsView({
           </button>
           <button type="button" aria-pressed={filter.mode === 'notes'} onClick={() => onChangeFilter({ ...filter, mode: 'notes' })}>
             <span className="line" style={{ gap: 5 }}><MessageSquare size={14} /> {t('Notas', 'Notes')}</span>
+          </button>
+          <button type="button" aria-pressed={filter.mode === 'activity'} onClick={() => onChangeFilter({ ...filter, mode: 'activity' })}>
+            <span className="line" style={{ gap: 5 }}><History size={14} /> {t('Actividad', 'Activity')}</span>
           </button>
         </div>
       </div>
@@ -710,6 +820,17 @@ export function ProjectsView({
                       )}
                     </div>
                     <div className="actions" style={{ gap: 6 }}>
+                      {onUpdateProject && (
+                        <button
+                          type="button"
+                          className="btn sm ghost icon"
+                          aria-label={`${t('Editar', 'Edit')} ${project.name}`}
+                          title={t('Editar proyecto', 'Edit project')}
+                          onClick={() => setEditingProject(project)}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn sm"
@@ -1413,6 +1534,44 @@ export function ProjectsView({
                   </form>
                 </article>
               ))
+          )}
+        </section>
+      )}
+
+      {/* 7. ACTIVITY LOG (pm_activity) */}
+      {filter.mode === 'activity' && (
+        <section className="panel stack-sm" aria-label={t('Actividad operativa', 'Operational activity')}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2>{t('Actividad operativa (pm_activity)', 'Operational activity (pm_activity)')}</h2>
+              <small>
+                {t(
+                  'Bitácora de cambios en proyectos, tareas, comentarios, tiempos y reuniones en esta sesión.',
+                  'Log of changes across projects, tasks, comments, time entries, and meetings in this session.',
+                )}
+              </small>
+            </div>
+            <span className="tag-chip info tabular">{activityLog.length}</span>
+          </div>
+          {activityLog.length === 0 ? (
+            <div className="empty-state">
+              <h3>{t('Sin actividad registrada', 'No activity logged yet')}</h3>
+            </div>
+          ) : (
+            <div className="stack-sm">
+              {activityLog.map((ev) => (
+                <div key={ev.id} className="row">
+                  <div className="row-main">
+                    <span className="line" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <span className="tag-chip">{ev.entity}</span>
+                      <strong>{ev.action}</strong>
+                      <span style={{ color: 'var(--soft)' }}>{ev.detail}</span>
+                    </span>
+                    <small className="tabular">{ev.actor_name} · {ev.created_at}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </section>
       )}

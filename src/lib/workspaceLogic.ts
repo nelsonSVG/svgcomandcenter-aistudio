@@ -952,5 +952,37 @@ export function formatMeetingMarkdown(
   ].join('\n');
 }
 
+/**
+ * Ordena las firmas del directorio C4a colocando primero la del usuario activo
+ * comparando correo sin distinguir mayúsculas. Con `me: null` no marca ni promueve ninguna.
+ * Preserva el orden relativo de las demás firmas.
+ */
+export function orderSignaturesForMember<T extends { key: string; email: string }>(
+  me: string | null,
+  signatures: T[],
+): Array<T & { isMine: boolean }> {
+  const normMe = me ? me.trim().toLowerCase() : '';
+  const mine: Array<T & { isMine: boolean }> = [];
+  const others: Array<T & { isMine: boolean }> = [];
+  for (const sig of signatures) {
+    const isMine = Boolean(normMe) && sig.email.trim().toLowerCase() === normMe;
+    if (isMine) mine.push({ ...sig, isMine: true });
+    else others.push({ ...sig, isMine: false });
+  }
+  return [...mine, ...others];
+}
+
+/** Suma minutos registrados de una tarea y devuelve horas con 1 decimal. */
+export function sumTaskMinutes(
+  entries: Array<{ task_id: string; minutes: number }>,
+  taskId: string,
+): { totalMinutes: number; totalHours: number } {
+  const totalMinutes = entries
+    .filter((e) => e.task_id === taskId && Number.isFinite(e.minutes) && e.minutes > 0)
+    .reduce((acc, e) => acc + Math.round(e.minutes), 0);
+  return { totalMinutes, totalHours: Math.round((totalMinutes / 60) * 10) / 10 };
+}
+
+
 
 

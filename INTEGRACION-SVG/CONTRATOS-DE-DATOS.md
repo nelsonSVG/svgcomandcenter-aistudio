@@ -1,50 +1,42 @@
-<!-- Origen: AI Studio · Gemini · 2026-12-27 · contratos de datos nuevos y actualizados -->
-# Contratos de datos del laboratorio
+<!-- Origen: AI Studio · Gemini · 2026-12-27 · contratos de datos alineados con CATALOGO-DATOS.csv (43 recursos) -->
+# Contratos de datos (43 recursos oficiales)
 
-Tipos definidos en `src/demo.ts`, `src/app/admin/board/pm-types.ts`, `src/lib/financeTypes.ts` y `src/lib/workspaceLogic.ts` que `nelsonSVG/svgwebsite` debe mapear a tablas/columnas reales.
+Fuente oficial: `INTEGRACION-SVG/CATALOGO-DATOS.csv` (42 recursos Supabase + 1 servicio `/api/admin/signatures`). Todos los datos del laboratorio son **sintéticos**.
 
-## 1. Proyectos y clientes (`C1`, `T1–T4`)
+## 1. Servicio HTTP: C4a Directorio de firmas de correo
 
-- **`PmProject` ampliado (`src/demo.ts`)**: añade `client_id?: string | null` para enlazar clientes **únicamente por identificador**, nunca por coincidencia de texto en `client_name`.
-- **`PmTask` (`src/app/admin/board/pm-types.ts`)**:
-  - `assignee_ids: string[]` (multi-responsable editable desde `TaskModal`).
-  - `estimate_hours: number | null` (horas estimadas >= 0).
-  - `quote_number: string | null` (referencia comercial, ej. `C-01`).
-  - `subtasks: PmSubtask[] | null` donde `PmSubtask = { id: string; text: string; done: boolean }`.
-  - `blocked_by: string | null` (obligatorio en UI cuando `status === 'bloqueado'`).
-- **`PmMeeting`**: `{ id, external_key, date, title, attendees: string[], recap_md: string | null, source_url: string | null, project_id: string | null }`.
-- **`PmNote` (`initialTeamNotes` en `src/demo.ts`)**: nota de equipo con vínculo opcional a tarea, respuestas en hilo y `archived_at` (archivar **no** borra la tarea).
+- **Endpoint oficial:** `GET /api/admin/signatures` (con sesión, `401` sin sesión, respuesta privada sin caché).
+- **Contrato TS usado en `src/views/SignaturesDirectoryView.tsx`:**
 
-## 2. Cotizaciones, firmas y perfiles bancarios (`C2–C5`)
+```ts
+type SignatureItem = {
+  key: string;
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  whatsappUrl: string;
+  html: string;    // fragmento para pegar / Ver código
+  preview: string; // documento aislado para <iframe sandbox="">
+  plain: string;   // respaldo text/plain en ClipboardItem
+};
+type SignatureDirectory = {
+  me: string | null;
+  signatures: SignatureItem[];
+};
+```
 
-- **`QuoteItem` (`src/demo.ts`)**:
-  - `mode: 'manual' | 'custom_code' | 'assisted'`.
-  - `status: 'borrador' | 'vista_previa' | 'compartida' | 'enviada'`.
-  - `options: Array<{ option_name: string; total_price: number | null; scope?: string }>`.
-  - **Regla invariante:** las alternativas son excluyentes y **nunca se suman**; `total_price: null` significa *por definir* (no `0`).
-- **`ContractSignatureState` / `ContractSignatureRecord`**:
-  - `state`: estado del sobre de contrato (separado de `emailSignature`). Una vez `firmado`, se bloquea la regeneración del enlace desde la interfaz.
-- **`PaymentProfile` (`initialPaymentProfiles`)**:
-  - Datos bancarios visibles en facturas/cuentas de cobro, **desacoplados** de las cuentas internas (`BankAccount`). Editar un perfil solo afecta documentos nuevos.
+## 2. Nuevos contratos agregados en esta iteración (`src/demo.ts`)
 
-## 3. Finanzas, GMF, transferencias y Funnel (`F1–F6`)
+- **`QuotePageRecord` (`pm_quote_pages`):** `{ id, quote_id, slug, title, status: 'borrador'|'publicada'|'archivada', html, css, updated_at }`.
+- **`WebServiceRecord` (`services`):** `{ id, title, category, summary, status: 'borrador'|'visible_en_sitio'|'oculto', sortOrder }`.
+- **`TestimonialRecord` (`testimonials`):** `{ id, author, company, quote, status: 'borrador'|'aprobado'|'oculto', synthetic: true }`.
+- **`TimeEntryRecord` (`pm_time_entries`):** `{ id, task_id, project_id, entry_date, minutes, note, source: 'manual'|'cronometro', member_id }`.
+- **`TaskCommentRecord` (`pm_comments`):** `{ id, task_id, author_id, author_name, body, created_at }`.
+- **`ActivityEventRecord` (`pm_activity`):** `{ id, entity, action, detail, actor_name, created_at }`.
+- **`conceptualTelegramStructure` (`telegram_groups`, `telegram_topics`, `telegram_group_members`):** solo lectura conceptual en estado `Desconectado`.
 
-- **`GmfStatus`**: `'taxed' | 'exempt' | 'unknown'`.
-- **`BankAccount` ampliado (`src/demo.ts`)**:
-  - `gmfStatus?: GmfStatus` (3 estados en UI: `4×1000`, `Exenta`, `GMF sin confirmar`).
-  - `last4?: string`
-  - `confirmedBalance?: number | null`, `confirmedAt?: string | null`, `confirmedSource?: string | null`.
-- **`TransferReviewRecord` (`initialTransfers`)**:
-  - `{ id, transferDate, originAccountId, destinationLabel, reference, receivedAmountCop, gmfCop, debitTotalCop, concepts, status }`.
-  - **Regla invariante:** `debitTotalCop = receivedAmountCop + gmfCop`; `reference` única por `originAccountId` (validar en BD con `UNIQUE`).
-- **`AutomationRule` (`initialAutomations`)**: contrato declarativo de reglas previstas (sin ejecución automática en el laboratorio).
-- **`FinanceEntry` (`src/lib/financeTypes.ts`)**: conserva `amount_cop: number | null` (`entry('3')` inicia `null` para probar «sin conversión»). `trm_used` conserva la tasa histórica aplicada.
+## 3. Contratos previos conservados
 
-## 4. Colibrí y preferencias de miembro (`A1–A3`)
-
-- **`MemberSettings` (`src/demo.ts`)**:
-  - Añade `emailSignature?: string`, `fontScale?: 'normal' | 'large' | 'xlarge'`, `accessCodeLabel?: string`.
-  - **Nunca** incluye campos para API keys en texto plano.
-- **`ChatThread` / `ChatMessage` / `ChatAttachment`**:
-  - Borradores de compositor aislados por `activeThreadId` en cliente (`draftsByThread: Record<string, string>`).
-  - Límite de adjunto: `MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024` (3 MB); se rechazan archivos `0 B` y `> 3 MB`.
+- `clients`, `leads`, `quotes`, `quote_options`, `quote_signings` (C4b), `invoices`, `invoice_payments`, `invoice_sequences`, `finance_accounts`, `finance_account_balances`, `finance_entries` (`entry('3').amount_cop === null`), `transfer_reviews`, `pm_projects` (`client_id` estricto), `pm_tasks`, `pm_milestones`, `pm_meetings`, `pm_notes`, `pm_members`, `colibri_messages`, `colibri_proposals`, `PaymentProfile` (C5).
+- **Reservados / solo servidor (sin secretos en navegador):** `agent_db_log`, `audit_log`, `instagram_config`, `pm_ai_keys`, `team_access_codes`.

@@ -5,13 +5,14 @@ import {
   CheckCircle2,
   Download,
   KeyRound,
+  Mail,
   MessageCircle,
   ShieldCheck,
   Smartphone,
   Type,
 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
-import type { MemberSettings, Profile } from '@/demo';
+import { conceptualTelegramStructure, type MemberSettings, type Profile } from '@/demo';
 import { useOnlineStatus, usePWAInstall } from '@/hooks/usePWAInstall';
 
 export function AccountView({
@@ -160,10 +161,16 @@ export function AccountView({
             />
             <small>
               {t(
-                'Se usa al redactar correos y borradores de envío; no sustituye firmas legales de contratos.',
-                'Used in email drafts; never replaces legal contract signatures.',
+                'Borrador de texto personal. No sustituye el directorio oficial de firmas HTML (C4a) ni las firmas legales de contratos (C4b).',
+                'Personal draft text. Does not replace the official HTML signature directory (C4a) or legal contract signing (C4b).',
               )}
             </small>
+            <div style={{ marginTop: 6 }}>
+              <a href="#signatures" className="btn sm">
+                <Mail size={14} aria-hidden="true" />
+                {t('Abrir directorio de firmas C4a', 'Open C4a signatures directory')}
+              </a>
+            </div>
           </label>
 
           <label className="line" style={{ display: 'flex', fontWeight: 600, gap: 8 }}>
@@ -257,6 +264,23 @@ export function AccountView({
                 'Requires a server-side bot and secure webhook. No active link or real messaging runs in this lab.',
               )}
             </small>
+            <div className="stack-sm" style={{ gap: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+              <strong style={{ fontSize: 12 }}>
+                {t('Estructura conceptual (solo lectura)', 'Conceptual structure (read-only)')}
+              </strong>
+              <small>
+                <strong>telegram_groups ({conceptualTelegramStructure.groups.length}):</strong>{' '}
+                {conceptualTelegramStructure.groups.map((g) => g.label).join(' · ')}
+              </small>
+              <small>
+                <strong>telegram_topics ({conceptualTelegramStructure.topics.length}):</strong>{' '}
+                {conceptualTelegramStructure.topics.map((tp) => `${tp.project_id}: ${tp.skill} (${tp.thread_ref})`).join(' · ')}
+              </small>
+              <small>
+                <strong>telegram_group_members ({conceptualTelegramStructure.approvers.length}):</strong>{' '}
+                {conceptualTelegramStructure.approvers.map((ap) => `${ap.member} (${ap.can_approve ? t('aprueba', 'approves') : t('lectura', 'viewer')})`).join(' · ')}
+              </small>
+            </div>
           </section>
 
           {person.finance && (

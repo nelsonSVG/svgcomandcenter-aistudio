@@ -9,13 +9,16 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   CircleDollarSign,
+  Clock,
   Download,
   FileText,
   FolderKanban,
   House,
   KeyRound,
   Landmark,
+  Mail,
   Maximize2,
+  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -53,27 +56,33 @@ import {
   DEFAULT_ECONOMIC_SYSTEM_PROMPT,
   TARIFARIO_CONFIG,
   allowed,
+  buildSyntheticSignatureDirectory,
   date,
   entries as initialEntries,
   initialAccounts,
+  initialActivityLog,
   initialAuditLog,
   initialClients,
   initialMemories,
   initialOpportunities,
   initialProjectMemories,
+  initialTaskComments,
   initialTeamNotes,
   initialThreads,
+  initialTimeEntries,
   initialTrmHistory,
   invoices as initialInvoices,
   meetings as initialMeetings,
   members,
   milestones,
   newTask,
+  profileSyntheticEmails,
   profiles,
   projects as initialProjects,
   quotes,
   routes,
   tasks,
+  type ActivityEventRecord,
   type BankAccount,
   type ChatThread,
   type ClientRecord,
@@ -85,6 +94,8 @@ import {
   type Profile,
   type ProjectMemory,
   type Route,
+  type TaskCommentRecord,
+  type TimeEntryRecord,
   type TrmDayRecord,
   type Work,
 } from './demo';
@@ -93,6 +104,7 @@ import {
   buildNotifications,
   calculateGmf,
   convertWithTrm,
+  sumTaskMinutes,
 } from './lib/workspaceLogic';
 import { Colibri } from './Colibri';
 import { Finance } from './Finance';
@@ -107,6 +119,7 @@ import { ClientsView } from './views/ClientsView';
 import { QuotesView } from './views/QuotesView';
 import { StudioView } from './views/StudioView';
 import { AccountView } from './views/AccountView';
+import { SignaturesDirectoryView } from './views/SignaturesDirectoryView';
 import './style.css';
 
 const icons = {
@@ -122,6 +135,7 @@ const icons = {
   team: Users,
   accounts: Landmark,
   users: Users,
+  signatures: Mail,
   account: UserCog,
 };
 
@@ -130,7 +144,7 @@ const groups: Route[][] = [
   ['clients', 'quotes'],
   ['projects', 'calendar'],
   ['finance', 'invoices', 'entries', 'accounts', 'team'],
-  ['users', 'account'],
+  ['users', 'signatures', 'account'],
 ];
 
 const defaultSettingsFor = (p: Profile): MemberSettings => ({
@@ -236,6 +250,9 @@ function App({
   const [events, setEvents] = useState(milestones);
   const [meetingsList, setMeetingsList] = useState<PmMeeting[]>(initialMeetings);
   const [teamNotes, setTeamNotes] = useState<PmNote[]>(initialTeamNotes);
+  const [timeEntries, setTimeEntries] = useState<TimeEntryRecord[]>(initialTimeEntries);
+  const [taskComments, setTaskComments] = useState<TaskCommentRecord[]>(initialTaskComments);
+  const [activityLog, setActivityLog] = useState<ActivityEventRecord[]>(initialActivityLog);
   const [calMineOnly, setCalMineOnly] = useState(false);
   const [calProjectFilter, setCalProjectFilter] = useState('');
   const [bills, setBills] = useState<InvoiceRecord[]>(
@@ -286,11 +303,32 @@ function App({
     setAuditLog((prev) => [{ ...item, id: `aud-${Date.now()}-${prev.length}`, recordedAt: stamp }, ...prev]);
   };
 
+  const appendActivity = (
+    entity: ActivityEventRecord['entity'],
+    action: string,
+    detail: string,
+  ) => {
+    setActivityLog((prev) => [
+      {
+        id: `act-${Date.now()}-${prev.length}`,
+        entity,
+        action,
+        detail,
+        actor_name: memberSettings.displayName,
+        created_at: date(),
+      },
+      ...prev,
+    ]);
+  };
+
   const [edit, setEdit] = useState<Edit | null>(null);
   const [editStatus, setEditStatus] = useState<PmTaskStatus>('semana');
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
   const [editSubtasks, setEditSubtasks] = useState<PmSubtask[]>([]);
   const [newSubtaskText, setNewSubtaskText] = useState('');
+  const [newTimeMinutes, setNewTimeMinutes] = useState('30');
+  const [newTimeNote, setNewTimeNote] = useState('');
+  const [newCommentText, setNewCommentText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -351,6 +389,9 @@ function App({
         setEditAssignees(edit.task.assignee_ids ?? []);
         setEditSubtasks(edit.task.subtasks ?? []);
         setNewSubtaskText('');
+        setNewTimeMinutes('30');
+        setNewTimeNote('');
+        setNewCommentText('');
       }
       dialog.current?.showModal();
     }
@@ -411,12 +452,18 @@ function App({
   const unreadCount = notifications.filter((n) => !readNotifIds.has(n.id)).length;
 
   function save(task: PmTask) {
+    const existed = work.tasks.some((row) => row.id === task.id);
     update((prev) => ({
       ...prev,
-      tasks: prev.tasks.some((row) => row.id === task.id)
+      tasks: existed
         ? prev.tasks.map((row) => (row.id === task.id ? task : row))
         : [...prev.tasks, task],
     }));
+    appendActivity(
+      'task',
+      existed ? 'actualizada' : 'creada',
+      `${task.title} (${STATUS_LABEL[task.status]})`,
+    );
   }
 
   function moveTaskStatus(taskId: string, status: PmTaskStatus) {
@@ -624,6 +671,10 @@ function App({
     users: t(
       'Roles, permisos, marca, sitio público/analíticas e integraciones.',
       'Roles, permissions, brand, public site/analytics, and integrations.',
+    ),
+    signatures: t(
+      'Directorio oficial de firmas de correo del equipo (C4a). Distinto del texto personal en Mi perfil y de la firma legal de contratos (C4b).',
+      'Official team email signatures directory (C4a). Distinct from personal draft text in My profile and legal contract signing (C4b).',
     ),
     account: t(
       'Tu foto, nombre visible, permisos e instalación PWA. Los proveedores de IA se gestionan con la llave en Colibrí.',
@@ -962,7 +1013,16 @@ function App({
                 update((prev) => ({ ...prev, tasks: [created, ...prev.tasks] }))
               }
               onMoveStatus={moveTaskStatus}
-              onCreateProject={(next) => setProjectsList((prev) => [...prev, next])}
+              onCreateProject={(next) => {
+                setProjectsList((prev) => [...prev, next]);
+                appendActivity('project', 'creado', next.name);
+              }}
+              clients={clients}
+              activityLog={activityLog}
+              onUpdateProject={(next) => {
+                setProjectsList((prev) => prev.map((p) => (p.id === next.id ? next : p)));
+                appendActivity('project', 'editado', `${next.name} · ${next.client_name}`);
+              }}
             />
           )}
 
@@ -1047,6 +1107,8 @@ function App({
               onChangeClients={setClients}
               opportunities={opportunities}
               onAddOpportunity={(op) => setOpportunities((prev) => [op, ...prev])}
+              bills={bills}
+              canViewFinance={person.finance}
             />
           )}
 
@@ -1114,6 +1176,13 @@ function App({
               activeProfile={person}
               settingsByProfile={settingsByProfile}
               onUpdateProfileSettings={onUpdateProfileSettings}
+            />
+          )}
+
+          {route === 'signatures' && (
+            <SignaturesDirectoryView
+              key={person.id}
+              directory={buildSyntheticSignatureDirectory(profileSyntheticEmails[person.id] ?? null)}
             />
           )}
 
@@ -1562,6 +1631,181 @@ function App({
                     placeholder={t('Contexto breve para el equipo', 'Brief context for the team')}
                   />
                 </label>
+
+                {/* Time entries (pm_time_entries) */}
+                {(() => {
+                  const taskEntries = timeEntries.filter((te) => te.task_id === edit.task.id);
+                  const { totalMinutes: totalMins, totalHours: totalHrs } = sumTaskMinutes(
+                    timeEntries,
+                    edit.task.id,
+                  );
+                  return (
+                    <div className="panel stack-sm" style={{ padding: 12, background: 'var(--surface)' }}>
+                      <div className="title" style={{ gap: 8 }}>
+                        <span className="line" style={{ gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                          <Clock size={14} style={{ color: 'var(--svg-blue)' }} aria-hidden="true" />
+                          {t('Registro de tiempo (pm_time_entries)', 'Time log (pm_time_entries)')}
+                        </span>
+                        <span className="tag-chip info tabular">
+                          {totalMins} min ({totalHrs.toFixed(1)} h)
+                          {edit.task.estimate_hours ? ` / ${edit.task.estimate_hours} h est.` : ''}
+                        </span>
+                      </div>
+                      {taskEntries.length > 0 && (
+                        <div className="stack-sm" style={{ gap: 4 }}>
+                          {taskEntries.map((te) => (
+                            <div
+                              key={te.id}
+                              className="line"
+                              style={{ justifyContent: 'space-between', fontSize: 12, color: 'var(--soft)' }}
+                            >
+                              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                <strong className="tabular">{te.minutes} min</strong> · {te.note || t('Sin nota', 'No note')}
+                              </span>
+                              <small className="tabular">{te.entry_date}</small>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="line" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <input
+                          type="number"
+                          min={1}
+                          max={960}
+                          value={newTimeMinutes}
+                          onChange={(e) => setNewTimeMinutes(e.target.value)}
+                          aria-label={t('Minutos invertidos', 'Minutes spent')}
+                          style={{ width: 84, minHeight: 34 }}
+                        />
+                        <input
+                          type="text"
+                          value={newTimeNote}
+                          onChange={(e) => setNewTimeNote(e.target.value)}
+                          placeholder={t('Nota de tiempo (ej. revisión cliente)', 'Time note (e.g. client review)')}
+                          style={{ flex: '1 1 160px', minHeight: 34 }}
+                        />
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={() => {
+                            const mins = Number(newTimeMinutes);
+                            if (!Number.isFinite(mins) || mins <= 0) return;
+                            const entry: TimeEntryRecord = {
+                              id: `te-${Date.now()}`,
+                              task_id: edit.task.id,
+                              project_id: edit.task.project_id,
+                              entry_date: date(),
+                              minutes: Math.round(mins),
+                              note: newTimeNote.trim() || t('Avance registrado', 'Progress logged'),
+                              source: 'manual',
+                              member_id: person.id,
+                            };
+                            setTimeEntries((prev) => [entry, ...prev]);
+                            appendActivity('time', 'registrado', `${entry.minutes} min en ${edit.task.title || t('tarea', 'task')}`);
+                            setNewTimeNote('');
+                          }}
+                        >
+                          <Plus size={13} aria-hidden="true" /> {t('Agregar tiempo', 'Log time')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Task comments (pm_comments — distinct from team notes & Colibrí memory) */}
+                {(() => {
+                  const comments = taskComments.filter((cm) => cm.task_id === edit.task.id);
+                  return (
+                    <div className="panel stack-sm" style={{ padding: 12, background: 'var(--surface)' }}>
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <span className="line" style={{ gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                          <MessageSquare size={14} style={{ color: 'var(--svg-orange)' }} aria-hidden="true" />
+                          {t(`Comentarios de tarea (${comments.length})`, `Task comments (${comments.length})`)}
+                        </span>
+                        <small style={{ fontSize: 11 }}>
+                          {t(
+                            'Hilo operativo de esta tarea (pm_comments). Distinto de Notas de equipo y de la memoria privada de Colibrí.',
+                            'Operational thread for this task (pm_comments). Distinct from Team notes and private Colibrí memory.',
+                          )}
+                        </small>
+                      </div>
+                      {comments.length > 0 && (
+                        <div className="stack-sm" style={{ gap: 6 }}>
+                          {comments.map((cm) => (
+                            <div
+                              key={cm.id}
+                              style={{
+                                padding: '7px 9px',
+                                borderRadius: 8,
+                                border: '1px solid var(--line)',
+                                background: 'var(--card)',
+                                fontSize: 12.2,
+                              }}
+                            >
+                              <div className="line" style={{ justifyContent: 'space-between', marginBottom: 2 }}>
+                                <strong>{cm.author_name}</strong>
+                                <small className="tabular">{cm.created_at}</small>
+                              </div>
+                              <p style={{ color: 'var(--soft)', margin: 0 }}>{cm.body}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="line" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <input
+                          type="text"
+                          value={newCommentText}
+                          onChange={(e) => setNewCommentText(e.target.value)}
+                          placeholder={t('Escribir comentario de tarea...', 'Write a task comment...')}
+                          style={{ flex: '1 1 180px', minHeight: 34 }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const body = newCommentText.trim();
+                              if (!body) return;
+                              setTaskComments((prev) => [
+                                ...prev,
+                                {
+                                  id: `cm-${Date.now()}`,
+                                  task_id: edit.task.id,
+                                  author_id: person.id,
+                                  author_name: memberSettings.displayName,
+                                  body,
+                                  created_at: date(),
+                                },
+                              ]);
+                              appendActivity('task', 'comentada', `${edit.task.title || t('tarea', 'task')}: ${body.slice(0, 60)}`);
+                              setNewCommentText('');
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={() => {
+                            const body = newCommentText.trim();
+                            if (!body) return;
+                            setTaskComments((prev) => [
+                              ...prev,
+                              {
+                                id: `cm-${Date.now()}`,
+                                task_id: edit.task.id,
+                                author_id: person.id,
+                                author_name: memberSettings.displayName,
+                                body,
+                                created_at: date(),
+                              },
+                            ]);
+                            appendActivity('task', 'comentada', `${edit.task.title || t('tarea', 'task')}: ${body.slice(0, 60)}`);
+                            setNewCommentText('');
+                          }}
+                        >
+                          {t('Comentar', 'Comment')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <label>

@@ -4,17 +4,31 @@ import {
   BarChart3,
   Camera,
   Check,
+  Eye,
   Globe,
   KeyRound,
+  Lock,
   Mail,
   MessageCircle,
   Minus,
+  Pencil,
   PlugZap,
+  Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { useAdminI18n } from '@/app/admin/adminI18n';
-import { profiles, type MemberSettings, type Profile } from '@/demo';
+import {
+  initialTestimonials,
+  initialWebServices,
+  profiles,
+  type MemberSettings,
+  type Profile,
+  type TestimonialRecord,
+  type WebServiceRecord,
+} from '@/demo';
 
 type StudioTab = 'permissions' | 'brand' | 'web' | 'integrations';
 
@@ -29,6 +43,18 @@ export function StudioView({
 }) {
   const { t } = useAdminI18n();
   const [tab, setTab] = useState<StudioTab>('permissions');
+  const [loginPreviewOpen, setLoginPreviewOpen] = useState(false);
+  const [loginPreviewMode, setLoginPreviewMode] = useState<'code' | 'password' | 'recovery'>('code');
+  const [loginRemember, setLoginRemember] = useState(true);
+  const [roleOverrides, setRoleOverrides] = useState<Record<string, { role: Profile['role']; finance: boolean }>>({});
+  const [codeStatus, setCodeStatus] = useState<Record<string, { status: 'active' | 'revoked'; rotation: number }>>({});
+  const [services, setServices] = useState<WebServiceRecord[]>(initialWebServices);
+  const [editingService, setEditingService] = useState<WebServiceRecord | null>(null);
+  const [testimonials, setTestimonials] = useState<TestimonialRecord[]>(initialTestimonials);
+  const [editingTestimonial, setEditingTestimonial] = useState<TestimonialRecord | null>(null);
+
+  const effectiveRole = (p: Profile) => roleOverrides[p.id]?.role ?? p.role;
+  const effectiveFinance = (p: Profile) => roleOverrides[p.id]?.finance ?? p.finance;
 
   return (
     <div className="stack">
@@ -212,34 +238,188 @@ export function StudioView({
                 <div>
                   <h3 className="line" style={{ gap: 7 }}>
                     <KeyRound size={16} aria-hidden="true" />
-                    {t('Códigos de acceso personales (solo propietario)', 'Personal access codes (owner only)')}
+                    {t('Roles y códigos de acceso personales (solo propietario)', 'Roles & personal access codes (owner only)')}
                   </h3>
                   <small>
                     {t(
-                      'Vista conceptual de rotación y revocación por miembro. No se generan ni almacenan secretos reales en el navegador.',
-                      'Conceptual view of per-member code rotation and revocation. No real secrets are generated or stored in the browser.',
+                      'Simulación de cambio de rol no propietario, rotación y revocación de etiquetas. El propietario está protegido y no se generan secretos reales en el navegador.',
+                      'Simulated non-owner role toggle, rotation, and label revocation. Owner is protected and no real secrets are generated in the browser.',
                     )}
                   </small>
                 </div>
-                <span className="tag-chip warn">{t('Solo contrato servidor', 'Server contract only')}</span>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => setLoginPreviewOpen((v) => !v)}
+                  >
+                    <Eye size={14} aria-hidden="true" />
+                    {t('Vista previa de acceso', 'Login preview')}
+                  </button>
+                  <span className="tag-chip warn">{t('Solo contrato servidor', 'Server contract only')}</span>
+                </div>
               </div>
+
+              {loginPreviewOpen && (
+                <div className="panel stack-sm" style={{ background: 'var(--surface)', borderStyle: 'dashed' }}>
+                  <div className="title">
+                    <div className="stack-sm" style={{ gap: 2 }}>
+                      <strong>{t('Vista previa conceptual · Acceso (/admin/login)', 'Conceptual preview · Sign-in (/admin/login)')}</strong>
+                      <small>{t('Nunca ingreses contraseñas ni códigos reales en este laboratorio.', 'Never enter real passwords or access codes in this lab.')}</small>
+                    </div>
+                    <button type="button" className="btn sm ghost icon" aria-label={t('Cerrar vista previa', 'Close preview')} onClick={() => setLoginPreviewOpen(false)}>
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="segmented" role="group" aria-label={t('Modo de acceso simulado', 'Simulated sign-in mode')}>
+                    <button type="button" aria-pressed={loginPreviewMode === 'code'} onClick={() => setLoginPreviewMode('code')}>
+                      {t('Código', 'Access code')}
+                    </button>
+                    <button type="button" aria-pressed={loginPreviewMode === 'password'} onClick={() => setLoginPreviewMode('password')}>
+                      {t('Contraseña', 'Password')}
+                    </button>
+                    <button type="button" aria-pressed={loginPreviewMode === 'recovery'} onClick={() => setLoginPreviewMode('recovery')}>
+                      {t('Recuperación', 'Recovery')}
+                    </button>
+                  </div>
+                  <div className="callout">
+                    <Lock size={15} aria-hidden="true" />
+                    <small>
+                      {loginPreviewMode === 'code'
+                        ? t('Estado simulado: acceso con código personal por miembro (team_access_codes · validado solo en servidor).', 'Simulated state: personal access code per member (team_access_codes · server-validated only).')
+                        : loginPreviewMode === 'password'
+                          ? t('Estado simulado: correo corporativo + contraseña cifrada en servidor. Campos deshabilitados en demo.', 'Simulated state: corporate email + server-hashed password. Inputs disabled in demo.')
+                          : t('Estado simulado: envío de enlace temporal de recuperación al correo verificado.', 'Simulated state: temporary recovery link sent to verified email.')}
+                    </small>
+                  </div>
+                  <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <label className="line" style={{ gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={loginRemember}
+                        style={{ minHeight: 'auto', width: 15, height: 15 }}
+                        onChange={(e) => setLoginRemember(e.target.checked)}
+                      />
+                      <span>{t('Recordar sesión (simulado)', 'Remember session (simulated)')}</span>
+                    </label>
+                    <button type="button" className="btn sm ghost" onClick={() => setLoginPreviewOpen(false)}>
+                      {t('Volver al Estudio', 'Back to Studio')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="table-wrap">
                 <table className="fin-table">
                   <thead>
                     <tr>
                       <th>{t('Miembro', 'Member')}</th>
+                      <th>{t('Rol efectivo (demo)', 'Effective role (demo)')}</th>
                       <th>{t('Etiqueta de acceso', 'Access label')}</th>
-                      <th>{t('Estado', 'Status')}</th>
+                      <th>{t('Acciones simuladas', 'Simulated actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {profiles.map((p) => (
-                      <tr key={p.id}>
-                        <td><strong>{settingsByProfile[p.id]?.displayName ?? p.name}</strong></td>
-                        <td><span className="tabular">{settingsByProfile[p.id]?.accessCodeLabel ?? `${p.id}-acceso-demo`}</span></td>
-                        <td><span className="tag-chip">{t('Sin secreto en lab', 'No secret in lab')}</span></td>
-                      </tr>
-                    ))}
+                    {profiles.map((p) => {
+                      const isOwner = p.role === 'owner';
+                      const r = effectiveRole(p);
+                      const fin = effectiveFinance(p);
+                      const st = codeStatus[p.id] ?? { status: 'active' as const, rotation: 1 };
+                      const baseLabel = settingsByProfile[p.id]?.accessCodeLabel ?? `${p.id}-acceso-demo`;
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>{settingsByProfile[p.id]?.displayName ?? p.name}</strong>
+                            {isOwner && (
+                              <small className="line" style={{ gap: 4, color: 'var(--svg-orange)', marginTop: 2 }}>
+                                <Lock size={11} aria-hidden="true" /> {t('Propietario protegido', 'Protected owner')}
+                              </small>
+                            )}
+                          </td>
+                          <td>
+                            {isOwner ? (
+                              <span className="tag-chip ok">{t('owner · Finanzas', 'owner · Finance')}</span>
+                            ) : (
+                              <div className="actions" style={{ gap: 6 }}>
+                                <select
+                                  aria-label={`${t('Rol de', 'Role for')} ${p.name}`}
+                                  value={r}
+                                  style={{ minHeight: 30, fontSize: 12 }}
+                                  onChange={(e) =>
+                                    setRoleOverrides((prev) => ({
+                                      ...prev,
+                                      [p.id]: { role: e.target.value as Profile['role'], finance: fin },
+                                    }))
+                                  }
+                                >
+                                  <option value="admin">admin</option>
+                                  <option value="member">member</option>
+                                </select>
+                                <label className="line" style={{ gap: 4, fontSize: 11.5, cursor: 'pointer' }}>
+                                  <input
+                                    type="checkbox"
+                                    style={{ minHeight: 'auto', width: 14, height: 14 }}
+                                    checked={fin}
+                                    onChange={(e) =>
+                                      setRoleOverrides((prev) => ({
+                                        ...prev,
+                                        [p.id]: { role: r, finance: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  <span>{t('Fin.', 'Fin.')}</span>
+                                </label>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="tabular">{`${baseLabel}-v${st.rotation}`}</span>
+                            <div>
+                              <span className={`tag-chip ${st.status === 'revoked' ? 'warn' : ''}`} style={{ fontSize: 10 }}>
+                                {st.status === 'revoked' ? t('Revocado (simulado)', 'Revoked (simulated)') : t('Sin secreto en lab', 'No secret in lab')}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            {isOwner ? (
+                              <small style={{ color: 'var(--mute)' }}>
+                                {t('No degradable ni revocable aquí', 'Cannot downgrade or revoke here')}
+                              </small>
+                            ) : (
+                              <div className="actions" style={{ gap: 5 }}>
+                                <button
+                                  type="button"
+                                  className="btn sm"
+                                  onClick={() =>
+                                    setCodeStatus((prev) => ({
+                                      ...prev,
+                                      [p.id]: { status: 'active', rotation: (prev[p.id]?.rotation ?? 1) + 1 },
+                                    }))
+                                  }
+                                >
+                                  <RotateCcw size={12} aria-hidden="true" /> {t('Rotar', 'Rotate')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn sm ghost"
+                                  onClick={() =>
+                                    setCodeStatus((prev) => ({
+                                      ...prev,
+                                      [p.id]: {
+                                        status: (prev[p.id]?.status ?? 'active') === 'revoked' ? 'active' : 'revoked',
+                                        rotation: prev[p.id]?.rotation ?? 1,
+                                      },
+                                    }))
+                                  }
+                                >
+                                  {st.status === 'revoked' ? t('Reactivar', 'Restore') : t('Revocar', 'Revoke')}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -321,6 +501,243 @@ export function StudioView({
             </div>
           </div>
 
+          {/* Web services CRUD (/admin/services · distinct from SELVA Care rate card) */}
+          <section className="panel stack-sm" aria-label={t('Servicios del sitio web', 'Public website services')}>
+            <div className="panel-head" style={{ marginBottom: 0 }}>
+              <div>
+                <h2>{t('Servicios del sitio (/admin/services)', 'Site services (/admin/services)')}</h2>
+                <small>
+                  {t(
+                    'Catálogo editorial del sitio público. Distinto del Tarifario comercial SELVA Care. No publica externamente desde este laboratorio.',
+                    'Public site editorial catalog. Distinct from the commercial SELVA Care rate card. Does not publish externally from this lab.',
+                  )}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() =>
+                  setEditingService({
+                    id: `svc-${Date.now()}`,
+                    title: '',
+                    category: 'Branding',
+                    summary: '',
+                    status: 'borrador',
+                    sortOrder: services.length + 1,
+                  })
+                }
+              >
+                <Plus size={14} aria-hidden="true" /> {t('Nuevo servicio', 'New service')}
+              </button>
+            </div>
+
+            {editingService && (
+              <form
+                className="panel stack-sm"
+                style={{ background: 'var(--surface)' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!editingService.title.trim()) return;
+                  const clean = {
+                    ...editingService,
+                    title: editingService.title.trim(),
+                    summary: editingService.summary.trim(),
+                  };
+                  setServices((prev) =>
+                    prev.some((s) => s.id === clean.id)
+                      ? prev.map((s) => (s.id === clean.id ? clean : s))
+                      : [...prev, clean],
+                  );
+                  setEditingService(null);
+                }}
+              >
+                <div className="dialog-grid-2">
+                  <label>
+                    {t('Título', 'Title')}
+                    <input
+                      required
+                      value={editingService.title}
+                      onChange={(e) => setEditingService({ ...editingService, title: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {t('Categoría', 'Category')}
+                    <input
+                      value={editingService.category}
+                      onChange={(e) => setEditingService({ ...editingService, category: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <label>
+                  {t('Resumen', 'Summary')}
+                  <textarea
+                    rows={2}
+                    value={editingService.summary}
+                    onChange={(e) => setEditingService({ ...editingService, summary: e.target.value })}
+                  />
+                </label>
+                <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <select
+                    value={editingService.status}
+                    onChange={(e) =>
+                      setEditingService({ ...editingService, status: e.target.value as WebServiceRecord['status'] })
+                    }
+                  >
+                    <option value="borrador">{t('Borrador', 'Draft')}</option>
+                    <option value="visible_en_sitio">{t('Visible en sitio (demo)', 'Visible on site (demo)')}</option>
+                    <option value="oculto">{t('Oculto', 'Hidden')}</option>
+                  </select>
+                  <div className="actions">
+                    <button type="submit" className="btn sm primary">{t('Guardar', 'Save')}</button>
+                    <button type="button" className="btn sm ghost" onClick={() => setEditingService(null)}>{t('Cancelar', 'Cancel')}</button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            <div className="stack-sm">
+              {services.map((svc) => (
+                <div key={svc.id} className="row" style={{ alignItems: 'center' }}>
+                  <div className="row-main">
+                    <span className="line" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <strong className="row-title">{svc.title}</strong>
+                      <span className="tag-chip">{svc.category}</span>
+                      <span className={`tag-chip ${svc.status === 'visible_en_sitio' ? 'ok' : svc.status === 'borrador' ? 'warn' : ''}`}>
+                        {svc.status === 'visible_en_sitio'
+                          ? t('Visible (demo)', 'Visible (demo)')
+                          : svc.status === 'borrador'
+                            ? t('Borrador', 'Draft')
+                            : t('Oculto', 'Hidden')}
+                      </span>
+                    </span>
+                    <small>{svc.summary}</small>
+                  </div>
+                  <button type="button" className="btn sm" onClick={() => setEditingService(svc)}>
+                    <Pencil size={13} aria-hidden="true" /> {t('Editar', 'Edit')}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Testimonials CRUD (/admin/testimonials · synthetic only) */}
+          <section className="panel stack-sm" aria-label={t('Testimonios', 'Testimonials')}>
+            <div className="panel-head" style={{ marginBottom: 0 }}>
+              <div>
+                <h2>{t('Testimonios (/admin/testimonials)', 'Testimonials (/admin/testimonials)')}</h2>
+                <small>
+                  {t(
+                    'Solo ejemplos sintéticos en laboratorio. No se inventan testimonios reales ni se publican externamente.',
+                    'Synthetic examples only in the lab. Real testimonials are never fabricated or published externally.',
+                  )}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() =>
+                  setEditingTestimonial({
+                    id: `tst-${Date.now()}`,
+                    author: '',
+                    company: '',
+                    quote: '',
+                    status: 'borrador',
+                    synthetic: true,
+                  })
+                }
+              >
+                <Plus size={14} aria-hidden="true" /> {t('Nuevo ejemplo', 'New example')}
+              </button>
+            </div>
+
+            {editingTestimonial && (
+              <form
+                className="panel stack-sm"
+                style={{ background: 'var(--surface)' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!editingTestimonial.author.trim() || !editingTestimonial.quote.trim()) return;
+                  const clean: TestimonialRecord = {
+                    ...editingTestimonial,
+                    author: editingTestimonial.author.trim(),
+                    company: editingTestimonial.company.trim(),
+                    quote: editingTestimonial.quote.trim(),
+                    synthetic: true,
+                  };
+                  setTestimonials((prev) =>
+                    prev.some((x) => x.id === clean.id)
+                      ? prev.map((x) => (x.id === clean.id ? clean : x))
+                      : [...prev, clean],
+                  );
+                  setEditingTestimonial(null);
+                }}
+              >
+                <div className="dialog-grid-2">
+                  <label>
+                    {t('Autor (ejemplo)', 'Author (example)')}
+                    <input
+                      required
+                      value={editingTestimonial.author}
+                      onChange={(e) => setEditingTestimonial({ ...editingTestimonial, author: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {t('Empresa (ficticia)', 'Company (fictional)')}
+                    <input
+                      value={editingTestimonial.company}
+                      onChange={(e) => setEditingTestimonial({ ...editingTestimonial, company: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <label>
+                  {t('Texto del ejemplo', 'Example quote')}
+                  <textarea
+                    rows={2}
+                    required
+                    value={editingTestimonial.quote}
+                    onChange={(e) => setEditingTestimonial({ ...editingTestimonial, quote: e.target.value })}
+                  />
+                </label>
+                <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <select
+                    value={editingTestimonial.status}
+                    onChange={(e) =>
+                      setEditingTestimonial({ ...editingTestimonial, status: e.target.value as TestimonialRecord['status'] })
+                    }
+                  >
+                    <option value="borrador">{t('Borrador', 'Draft')}</option>
+                    <option value="aprobado">{t('Aprobado (demo)', 'Approved (demo)')}</option>
+                    <option value="oculto">{t('Oculto', 'Hidden')}</option>
+                  </select>
+                  <div className="actions">
+                    <button type="submit" className="btn sm primary">{t('Guardar', 'Save')}</button>
+                    <button type="button" className="btn sm ghost" onClick={() => setEditingTestimonial(null)}>{t('Cancelar', 'Cancel')}</button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            <div className="stack-sm">
+              {testimonials.map((tst) => (
+                <div key={tst.id} className="row" style={{ alignItems: 'center' }}>
+                  <div className="row-main">
+                    <span className="line" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <strong className="row-title">{tst.author}</strong>
+                      <span className="tag-chip warn">{t('Ejemplo sintético', 'Synthetic example')}</span>
+                      <span className={`tag-chip ${tst.status === 'aprobado' ? 'ok' : ''}`}>
+                        {tst.status}
+                      </span>
+                    </span>
+                    <small>{tst.company} · “{tst.quote}”</small>
+                  </div>
+                  <button type="button" className="btn sm" onClick={() => setEditingTestimonial(tst)}>
+                    <Pencil size={13} aria-hidden="true" /> {t('Editar', 'Edit')}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <section className="panel stack-sm">
             <h2 className="line" style={{ gap: 7 }}><BarChart3 size={17} /> {t('Analíticas, píxel y buscadores', 'Analytics, pixel & search')}</h2>
             {[
@@ -366,6 +783,19 @@ export function StudioView({
               <span className="tag-chip">{status}</span>
             </div>
           ))}
+          <div className="callout">
+            <Mail size={16} aria-hidden="true" />
+            <div className="row-main">
+              <strong>{t('Separación de firmas (C4a / Mi perfil / C4b)', 'Signature separation (C4a / Profile / C4b)')}</strong>
+              <small>
+                {t(
+                  'El directorio oficial de firmas de correo (C4a) vive en su propia ruta; el borrador personal está en Mi perfil y la firma legal de contratos (C4b · DocuSeal) vive en Cotizaciones.',
+                  'The official email signature directory (C4a) has its own route; personal draft text lives in My profile and legal contract signing (C4b · DocuSeal) lives in Quotes.',
+                )}
+              </small>
+            </div>
+            <a href="#signatures" className="btn sm primary">{t('Abrir firmas C4a', 'Open C4a signatures')}</a>
+          </div>
         </section>
       )}
     </div>

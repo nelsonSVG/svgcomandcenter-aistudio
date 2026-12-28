@@ -189,6 +189,8 @@ export function Colibri({
   const [newMemoryText, setNewMemoryText] = useState('');
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState('');
+  const [aiConnState, setAiConnState] = useState<'idle' | 'failed' | 'disconnected'>('idle');
+  const [aiTestAttempts, setAiTestAttempts] = useState(0);
 
   const showAiConfig = aiConfigOpen ?? localAiOpen;
   const setShowAiConfig = (next: boolean) => {
@@ -867,6 +869,56 @@ export function Colibri({
           />
           {t('OCR de comprobantes y MarkItDown (Excel/PDF)', 'Receipt OCR & MarkItDown (Excel/PDF)')}
         </label>
+      </div>
+
+      {/* Simulated connection test (failure/retry) & disconnect provider (/admin/ai) */}
+      <div className="stack-sm" style={{ gap: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+        <div className="actions" style={{ flexWrap: 'wrap', gap: 6 }}>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => {
+              setAiTestAttempts((n) => n + 1);
+              setAiConnState('failed');
+            }}
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            {aiConnState === 'failed'
+              ? t('Reintentar prueba (simulada)', 'Retry test (simulated)')
+              : t('Simular prueba de conexión', 'Simulate connection test')}
+          </button>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => setAiConnState((prev) => (prev === 'disconnected' ? 'idle' : 'disconnected'))}
+          >
+            {aiConnState === 'disconnected'
+              ? t('Reconectar (simulado)', 'Reconnect (simulated)')
+              : t('Desconectar proveedor', 'Disconnect provider')}
+          </button>
+        </div>
+        {aiConnState === 'failed' && (
+          <div className="callout warn" role="status" style={{ padding: '7px 10px', fontSize: 11.2 }}>
+            <AlertTriangle size={14} style={{ marginTop: 1, flexShrink: 0 }} aria-hidden="true" />
+            <span>
+              {t(
+                `Prueba simulada (intento ${aiTestAttempts}): sin clave ni proxy activo en este laboratorio. Ninguna red fue consultada. Puedes reintentar o configurar el proveedor en nelsonSVG/svgwebsite.`,
+                `Simulated test (attempt ${aiTestAttempts}): no key or active proxy in this lab. No network call was made. Retry or configure the provider in nelsonSVG/svgwebsite.`,
+              )}
+            </span>
+          </div>
+        )}
+        {aiConnState === 'disconnected' && (
+          <div className="callout" role="status" style={{ padding: '7px 10px', fontSize: 11.2 }}>
+            <Lock size={14} style={{ marginTop: 1, flexShrink: 0 }} aria-hidden="true" />
+            <span>
+              {t(
+                'Proveedor marcado como desconectado en esta sesión de laboratorio. Las conversaciones locales siguen intactas y no se envió nada a servidores externos.',
+                'Provider marked as disconnected for this lab session. Local threads remain intact and nothing was sent to external servers.',
+              )}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Locked & collapsible Economic System Prompt */}

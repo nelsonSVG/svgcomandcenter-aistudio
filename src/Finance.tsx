@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Download,
   Landmark,
+  Pencil,
   Plus,
   Search,
   X,
@@ -33,6 +34,7 @@ import {
   type BankAccount,
   type InvoiceRecord,
   type MovementAuditItem,
+  type PaymentProfile,
   type TransferReviewRecord,
   type TrmDayRecord,
 } from './demo';
@@ -132,6 +134,15 @@ export function Finance({
   const [trGmf, setTrGmf] = useState('0');
   const [trConcepts, setTrConcepts] = useState('');
   const [trNotice, setTrNotice] = useState('');
+
+  // Editable billing payment profiles (/admin/billing/payment-details)
+  const [paymentProfiles, setPaymentProfiles] = useState<PaymentProfile[]>(initialPaymentProfiles);
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [ppDraft, setPpDraft] = useState<PaymentProfile | null>(null);
+
+  // Edit existing invoice (/admin/billing/invoices/[id]/edit)
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [billEditDraft, setBillEditDraft] = useState<{ due: string; issuer: string } | null>(null);
 
   // F2: Funnel distribution simulator state (read-only simulation)
   const [funnelBaseMode, setFunnelBaseMode] = useState<'gross' | 'net'>('net');
@@ -550,28 +561,71 @@ export function Finance({
           ))}
         </section>
 
-        {/* F3: Payment profiles separate from internal cash accounts */}
+        {/* F3: Payment profiles separate from internal cash accounts (/admin/billing/payment-details) */}
         <section className="panel stack-sm">
           <div className="panel-head" style={{ marginBottom: 0 }}>
             <div>
               <h2>{t('Perfiles bancarios para facturas (C5)', 'Billing payment profiles (C5)')}</h2>
               <small>
                 {t(
-                  'Separados de la caja interna. Editar estos datos nunca modifica facturas ni cuentas de cobro ya emitidas.',
-                  'Separate from internal cash. Editing these never alters previously issued invoices.',
+                  'Separados de la caja interna. Editar estos datos en demo nunca modifica facturas ya emitidas ni persiste en servidor.',
+                  'Separate from internal cash. Editing these in demo never alters issued invoices or persists to server.',
                 )}
               </small>
             </div>
           </div>
-          {initialPaymentProfiles.map((pp) => (
-            <div key={pp.id} className="row">
-              <div className="row-main">
-                <span className="row-title">{pp.label}</span>
-                <small>{pp.issuer} · {pp.bank} · {pp.accountType} · ••{pp.last4}</small>
-                <small>{pp.note}</small>
+          {paymentProfiles.map((pp) =>
+            editingProfileId === pp.id && ppDraft ? (
+              <form
+                key={pp.id}
+                className="callout stack-sm"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setPaymentProfiles((prev) => prev.map((x) => (x.id === pp.id ? ppDraft : x)));
+                  setEditingProfileId(null);
+                  setPpDraft(null);
+                }}
+              >
+                <div className="dialog-grid-2" style={{ width: '100%' }}>
+                  <label>
+                    {t('Etiqueta', 'Label')}
+                    <input value={ppDraft.label} onChange={(e) => setPpDraft({ ...ppDraft, label: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('Banco', 'Bank')}
+                    <input value={ppDraft.bank} onChange={(e) => setPpDraft({ ...ppDraft, bank: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('Últimos 4 dígitos', 'Last 4 digits')}
+                    <input maxLength={4} value={ppDraft.last4} onChange={(e) => setPpDraft({ ...ppDraft, last4: e.target.value })} />
+                  </label>
+                  <label>
+                    {t('Nota', 'Note')}
+                    <input value={ppDraft.note} onChange={(e) => setPpDraft({ ...ppDraft, note: e.target.value })} />
+                  </label>
+                </div>
+                <div className="actions">
+                  <button className="btn sm primary">{t('Guardar en demo', 'Save in demo')}</button>
+                  <button type="button" className="btn sm ghost" onClick={() => { setEditingProfileId(null); setPpDraft(null); }}>{t('Cancelar', 'Cancel')}</button>
+                </div>
+              </form>
+            ) : (
+              <div key={pp.id} className="row">
+                <div className="row-main">
+                  <span className="row-title">{pp.label}</span>
+                  <small>{pp.issuer} · {pp.bank} · {pp.accountType} · ••{pp.last4}</small>
+                  <small>{pp.note}</small>
+                </div>
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  onClick={() => { setEditingProfileId(pp.id); setPpDraft({ ...pp }); }}
+                >
+                  <Pencil size={13} aria-hidden="true" /> {t('Editar', 'Edit')}
+                </button>
               </div>
-            </div>
-          ))}
+            ),
+          )}
         </section>
       </div>
     );
@@ -748,8 +802,45 @@ export function Finance({
                       {remaining === 0 ? t('Saldo $0', 'Balance $0') : `${t('Saldo', 'Balance')} ${formatCop(remaining)} COP`}
                     </strong>
                     <small>{formatCop(b.paid)} / {formatCop(b.total)} ({pct}%)</small>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      style={{ marginTop: 4 }}
+                      onClick={() => { setEditingBillId(b.id); setBillEditDraft({ due: b.due, issuer: b.issuer }); }}
+                    >
+                      <Pencil size={12} aria-hidden="true" /> {t('Editar metadatos', 'Edit details')}
+                    </button>
                   </div>
                 </div>
+
+                {editingBillId === b.id && billEditDraft && (
+                  <form
+                    className="callout stack-sm"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      change(bills.map((old) => (old.id === b.id ? { ...old, due: billEditDraft.due, issuer: billEditDraft.issuer.trim() || old.issuer } : old)));
+                      setEditingBillId(null);
+                      setBillEditDraft(null);
+                      setMessage(t(`Documento ${b.id} actualizado conservando su ID e historial de pagos.`, `Document ${b.id} updated preserving ID and payment history.`));
+                    }}
+                  >
+                    <div className="dialog-grid-2" style={{ width: '100%' }}>
+                      <label>
+                        {t('Vencimiento', 'Due date')}
+                        <input type="date" value={billEditDraft.due} onChange={(e) => setBillEditDraft({ ...billEditDraft, due: e.target.value })} />
+                      </label>
+                      <label>
+                        {t('Emisor', 'Issuer')}
+                        <input value={billEditDraft.issuer} onChange={(e) => setBillEditDraft({ ...billEditDraft, issuer: e.target.value })} />
+                      </label>
+                    </div>
+                    <small>{t('Siguiente secuencia estimada del servidor (invoice_sequences): DEMO-0', 'Next estimated server sequence (invoice_sequences): DEMO-0')}{bills.length + 1}</small>
+                    <div className="actions">
+                      <button className="btn sm primary">{t('Guardar', 'Save')}</button>
+                      <button type="button" className="btn sm ghost" onClick={() => { setEditingBillId(null); setBillEditDraft(null); }}>{t('Cancelar', 'Cancel')}</button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="progress-track" aria-hidden="true">
                   <div className={`progress-fill ${st === 'paid' ? 'ok' : st === 'overdue' ? 'danger' : ''}`} style={{ width: `${pct}%` }} />

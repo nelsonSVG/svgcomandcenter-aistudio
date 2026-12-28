@@ -5,7 +5,9 @@ import {
   Calculator,
   Check,
   Eye,
+  FileCode2,
   FileText,
+  Pencil,
   RotateCcw,
   Search,
   Send,
@@ -23,14 +25,17 @@ import {
   TARIFARIO_CONFIG,
   date,
   initialContracts,
+  initialQuotePages,
   quotes as initialQuotes,
   type ContractSignatureRecord,
   type QuoteItem,
   type QuoteMode,
+  type QuotePageRecord,
+  type QuotePageStatus,
   type QuoteStatus,
 } from '@/demo';
 
-type QuotesTab = 'list' | 'tarifario';
+type QuotesTab = 'list' | 'proposals' | 'tarifario';
 
 export function QuotesView({
   drafts,
@@ -65,11 +70,19 @@ export function QuotesView({
   const [shareWhatsapp, setShareWhatsapp] = useState('');
   const [shareEmail, setShareEmail] = useState('');
 
-  // C4: Contract Signature modal state (separate from email signatures)
+  // C4b: Contract Signature modal state (separate from C4a email signatures directory)
   const [contracts, setContracts] = useState<Record<string, ContractSignatureRecord>>(initialContracts);
   const [signingQuote, setSigningQuote] = useState<QuoteItem | null>(null);
   const [signName, setSignName] = useState('');
   const [signEmail, setSignEmail] = useState('');
+
+  // Edit existing quote (/admin/quotes/[id]/edit)
+  const [editingQuote, setEditingQuote] = useState<QuoteItem | null>(null);
+
+  // Proposals web pages (/admin/propuestas · pm_quote_pages)
+  const [quotePages, setQuotePages] = useState<QuotePageRecord[]>(initialQuotePages);
+  const [editingPage, setEditingPage] = useState<QuotePageRecord | null>(null);
+  const [previewPage, setPreviewPage] = useState<QuotePageRecord | null>(null);
 
   // Simulador interactivo MRR SELVA Care
   const [simHosting, setSimHosting] = useState(1);
@@ -161,6 +174,16 @@ export function QuotesView({
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'proposals'}
+          className={`tab-btn${activeTab === 'proposals' ? ' is-active' : ''}`}
+          onClick={() => setActiveTab('proposals')}
+        >
+          <FileCode2 size={15} aria-hidden="true" />
+          {t('Páginas / Propuestas', 'Proposal pages')} ({quotePages.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'tarifario'}
           className={`tab-btn${activeTab === 'tarifario' ? ' is-active' : ''}`}
           onClick={() => setActiveTab('tarifario')}
@@ -170,7 +193,160 @@ export function QuotesView({
         </button>
       </div>
 
-      {activeTab === 'list' ? (
+      {activeTab === 'proposals' ? (
+        <div className="stack">
+          <div className="callout">
+            <div className="row-main">
+              <strong>{t('Páginas de propuesta (/admin/propuestas · pm_quote_pages)', 'Proposal pages (/admin/propuestas · pm_quote_pages)')}</strong>
+              <small>
+                {t(
+                  'Distintas de las cotizaciones numéricas. Cada página tiene su propio slug, enlace y vista previa aislada (no se publica en la web desde este laboratorio).',
+                  'Distinct from numeric quotes. Each page has its own slug, link, and sandboxed preview (never published externally from this lab).',
+                )}
+              </small>
+            </div>
+            <button
+              type="button"
+              className="btn primary sm"
+              onClick={() =>
+                setEditingPage({
+                  id: `qp-${Date.now()}`,
+                  quote_id: drafts[0]?.id ?? null,
+                  slug: `propuesta-${quotePages.length + 1}`,
+                  title: '',
+                  status: 'borrador',
+                  css: 'body{font-family:Arial,sans-serif;margin:0;padding:24px;color:#141418;} h1{font-size:20px;color:#1f6bff;}',
+                  html: '<h1>Nueva propuesta</h1><p>Resumen comercial editable.</p>',
+                  updated_at: date(),
+                })
+              }
+            >
+              {t('+ Nueva página', '+ New page')}
+            </button>
+          </div>
+
+          {notice && (
+            <div className="callout ok" role="status">
+              <div className="row-main">{notice}</div>
+              <button type="button" className="btn sm ghost" aria-label={t('Cerrar aviso', 'Dismiss notice')} onClick={() => setNotice('')}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {editingPage && (
+            <form
+              className="panel stack-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editingPage.title.trim() || !editingPage.slug.trim()) return;
+                const saved: QuotePageRecord = {
+                  ...editingPage,
+                  title: editingPage.title.trim(),
+                  slug: editingPage.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+                  updated_at: date(),
+                };
+                setQuotePages((prev) =>
+                  prev.some((x) => x.id === saved.id)
+                    ? prev.map((x) => (x.id === saved.id ? saved : x))
+                    : [saved, ...prev],
+                );
+                setEditingPage(null);
+                setNotice(t(`Página "${saved.title}" guardada en demo (sin publicación externa).`, `Page "${saved.title}" saved in demo (not published externally).`));
+              }}
+            >
+              <h3>{t('Editar página de propuesta', 'Edit proposal page')}</h3>
+              <div className="dialog-grid-2">
+                <label>
+                  {t('Título', 'Title')}
+                  <input required value={editingPage.title} onChange={(e) => setEditingPage({ ...editingPage, title: e.target.value })} />
+                </label>
+                <label>
+                  {t('Slug / enlace', 'Slug / link')}
+                  <input required value={editingPage.slug} onChange={(e) => setEditingPage({ ...editingPage, slug: e.target.value })} />
+                </label>
+                <label>
+                  {t('Cotización vinculada', 'Linked quote')}
+                  <select value={editingPage.quote_id ?? ''} onChange={(e) => setEditingPage({ ...editingPage, quote_id: e.target.value || null })}>
+                    <option value="">{t('Sin vínculo', 'Unlinked')}</option>
+                    {drafts.map((qItem) => (
+                      <option key={qItem.id} value={qItem.id}>{qItem.id} · {qItem.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Estado', 'Status')}
+                  <select value={editingPage.status} onChange={(e) => setEditingPage({ ...editingPage, status: e.target.value as QuotePageStatus })}>
+                    <option value="borrador">{t('Borrador', 'Draft')}</option>
+                    <option value="publicada">{t('Publicada (simulada)', 'Published (sim)')}</option>
+                    <option value="archivada">{t('Archivada', 'Archived')}</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                HTML
+                <textarea rows={3} value={editingPage.html} onChange={(e) => setEditingPage({ ...editingPage, html: e.target.value })} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11.5 }} />
+              </label>
+              <label>
+                CSS
+                <textarea rows={2} value={editingPage.css} onChange={(e) => setEditingPage({ ...editingPage, css: e.target.value })} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11.5 }} />
+              </label>
+              <div className="actions">
+                <button className="btn primary">{t('Guardar en demo', 'Save in demo')}</button>
+                <button type="button" className="btn ghost" onClick={() => setEditingPage(null)}>{t('Cancelar', 'Cancel')}</button>
+              </div>
+            </form>
+          )}
+
+          {quotePages.map((pg) => (
+            <section key={pg.id} className="panel stack-sm">
+              <div className="panel-head" style={{ marginBottom: 0 }}>
+                <div>
+                  <div className="line" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <strong>{pg.title}</strong>
+                    <span className={`tag-chip ${pg.status === 'publicada' ? 'ok' : pg.status === 'archivada' ? 'warn' : 'info'}`}>{pg.status}</span>
+                  </div>
+                  <small>
+                    /p/{pg.slug} {pg.quote_id ? `· ${t('Vinculada a', 'Linked to')} ${pg.quote_id}` : ''} · {pg.updated_at}
+                  </small>
+                </div>
+                <div className="actions">
+                  <button type="button" className="btn sm" onClick={() => setPreviewPage(pg)}>
+                    <Eye size={14} aria-hidden="true" /> {t('Previsualizar', 'Preview')}
+                  </button>
+                  <button type="button" className="btn sm" onClick={() => setEditingPage(pg)}>
+                    <Pencil size={14} aria-hidden="true" /> {t('Editar', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`https://propuestas.ejemplo.local/p/${pg.slug}`).catch(() => {});
+                      setNotice(t(`Enlace de ejemplo copiado: /p/${pg.slug}`, `Sample link copied: /p/${pg.slug}`));
+                    }}
+                  >
+                    {t('Copiar enlace', 'Copy link')}
+                  </button>
+                </div>
+              </div>
+              {previewPage?.id === pg.id && (
+                <div className="stack-sm">
+                  <div className="actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <small>{t('Vista previa aislada (sandbox sin scripts)', 'Isolated preview (sandbox, no scripts)')}</small>
+                    <button type="button" className="btn sm ghost" onClick={() => setPreviewPage(null)}>{t('Cerrar vista previa', 'Close preview')}</button>
+                  </div>
+                  <iframe
+                    title={pg.title}
+                    sandbox=""
+                    srcDoc={`<!doctype html><html><head><meta charset="utf-8"><style>${pg.css}</style></head><body>${pg.html}</body></html>`}
+                    style={{ width: '100%', height: 170, border: '1px solid var(--line)', borderRadius: 10, background: '#fff' }}
+                  />
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      ) : activeTab === 'list' ? (
         <>
           <div className="callout">
             <div className="row-main">
@@ -330,6 +506,10 @@ export function QuotesView({
                     <small>{quote.summary}</small>
                   </div>
                   <div className="actions">
+                    <button type="button" className="btn sm" onClick={() => setEditingQuote({ ...quote, options: quote.options.map((o) => ({ ...o })) })}>
+                      <Pencil size={14} aria-hidden="true" />
+                      {t('Editar', 'Edit')}
+                    </button>
                     <button type="button" className="btn sm" onClick={() => setPreview(quote)}>
                       <Eye size={14} aria-hidden="true" />
                       {t('Previsualizar', 'Preview')}
@@ -778,7 +958,117 @@ export function QuotesView({
         </div>
       )}
 
-      {/* C4: Contract Signature Modal (DocuSeal contract simulation; separate from email signatures) */}
+      {/* Edit existing quote modal (/admin/quotes/[id]/edit) */}
+      {editingQuote && (
+        <div
+          className="colibri-backdrop"
+          style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setEditingQuote(null)}
+        >
+          <form
+            className="panel stack-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Editar cotización', 'Edit quote')}
+            style={{ width: 'min(620px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editingQuote.name.trim()) return;
+              onChangeDrafts(drafts.map((qItem) => (qItem.id === editingQuote.id ? editingQuote : qItem)));
+              setNotice(t(`Cotización ${editingQuote.id} actualizada conservando ID y opciones.`, `Quote ${editingQuote.id} updated preserving ID and options.`));
+              setEditingQuote(null);
+            }}
+          >
+            <div className="title">
+              <div>
+                <span className="panel-eyebrow">{t('Edición sin perder identidad', 'Edit preserving identity')} · {editingQuote.id}</span>
+                <h2>{editingQuote.name}</h2>
+              </div>
+              <button type="button" className="btn sm" aria-label={t('Cerrar edición', 'Close edit')} onClick={() => setEditingQuote(null)}><X size={15} aria-hidden="true" /></button>
+            </div>
+            <div className="dialog-grid-2">
+              <label>
+                {t('Nombre comercial', 'Title')}
+                <input required value={editingQuote.name} onChange={(e) => setEditingQuote({ ...editingQuote, name: e.target.value })} />
+              </label>
+              <label>
+                {t('Proyecto', 'Project')}
+                <select value={editingQuote.project} onChange={(e) => setEditingQuote({ ...editingQuote, project: e.target.value })}>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <label>
+                {t('Modalidad', 'Mode')}
+                <select value={editingQuote.mode} onChange={(e) => setEditingQuote({ ...editingQuote, mode: e.target.value as QuoteMode })}>
+                  <option value="manual">{t('Manual', 'Manual')}</option>
+                  <option value="custom_code">{t('Personalizada en código', 'Custom code')}</option>
+                  <option value="assisted">{t('Asistida', 'Assisted')}</option>
+                </select>
+              </label>
+              <label>
+                {t('Vigencia', 'Valid until')}
+                <input type="date" value={editingQuote.valid_until} onChange={(e) => setEditingQuote({ ...editingQuote, valid_until: e.target.value })} />
+              </label>
+            </div>
+            <label>
+              {t('Resumen', 'Summary')}
+              <textarea rows={2} value={editingQuote.summary} onChange={(e) => setEditingQuote({ ...editingQuote, summary: e.target.value })} />
+            </label>
+            <div className="stack-sm">
+              <div className="actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 13 }}>{t('Alternativas excluyentes', 'Exclusive options')}</strong>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() =>
+                    setEditingQuote({
+                      ...editingQuote,
+                      options: [...editingQuote.options, { option_name: `Opción ${editingQuote.options.length + 1}`, total_price: null, scope: '' }],
+                    })
+                  }
+                >
+                  {t('+ Agregar opción', '+ Add option')}
+                </button>
+              </div>
+              {editingQuote.options.map((opt, idx) => (
+                <div key={idx} className="dialog-grid-2" style={{ padding: 8, border: '1px solid var(--line)', borderRadius: 8 }}>
+                  <input
+                    value={opt.option_name}
+                    placeholder={t('Nombre de opción', 'Option name')}
+                    onChange={(e) =>
+                      setEditingQuote({
+                        ...editingQuote,
+                        options: editingQuote.options.map((o, j) => (j === idx ? { ...o, option_name: e.target.value } : o)),
+                      })
+                    }
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder={t('Vacío = Sin definir', 'Blank = TBD')}
+                    value={opt.total_price ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? null : e.target.valueAsNumber;
+                      setEditingQuote({
+                        ...editingQuote,
+                        options: editingQuote.options.map((o, j) => (j === idx ? { ...o, total_price: val } : o)),
+                      });
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="actions" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn ghost" onClick={() => setEditingQuote(null)}>{t('Cancelar', 'Cancel')}</button>
+              <button className="btn primary">{t('Guardar cambios', 'Save changes')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* C4b: Contract Signature Modal (DocuSeal contract simulation; separate from C4a email signatures directory) */}
       {signingQuote && (
         <div
           className="colibri-backdrop"
@@ -795,10 +1085,10 @@ export function QuotesView({
           >
             <div className="title">
               <div>
-                <span className="panel-eyebrow">{t('C4 · Firma de contrato (distinta a firma de correo)', 'C4 · Contract signature (distinct from email signature)')}</span>
+                <span className="panel-eyebrow">{t('C4b · Firma de contrato (DocuSeal · distinta de C4a)', 'C4b · Contract signature (DocuSeal · distinct from C4a)')}</span>
                 <h2>{signingQuote.id} · {signingQuote.name}</h2>
               </div>
-              <button type="button" className="btn sm" onClick={() => setSigningQuote(null)}><X size={15} /></button>
+              <button type="button" className="btn sm" aria-label={t('Cerrar firma de contrato', 'Close contract signature')} onClick={() => setSigningQuote(null)}><X size={15} aria-hidden="true" /></button>
             </div>
             {contracts[signingQuote.id]?.state === 'firmado' ? (
               <div className="callout ok">

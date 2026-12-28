@@ -2791,3 +2791,9 @@ html[data-font-scale='xlarge'] {
   text-decoration: line-through;
   color: var(--mute);
 }
+@keyframes svg-spin {
+  to { transform: rotate(360deg); }
+}
+.spin-icon {
+  animation: svg-spin 0.9s linear infinite;
+}

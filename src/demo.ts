@@ -31,6 +31,7 @@ export const routes = {
   accounts: ['Cuentas', 'Accounts'],
   team: ['Pagos al equipo', 'Team payments'],
   users: ['Equipo y permisos', 'Team & access'],
+  signatures: ['Firmas de correo', 'Email signatures'],
   account: ['Mi perfil', 'My profile'],
 } as const;
 export type Route = keyof typeof routes;
@@ -41,6 +42,7 @@ export function allowed(p: Profile, route: string) {
     case 'calendar':
     case 'clients':
     case 'quotes':
+    case 'signatures':
     case 'account':
       return true;
     case 'users':
@@ -1192,3 +1194,288 @@ export const initialThreads: ChatThread[] = [
   },
 ];
 
+// ===== C4a: Directorio de firmas de correo (servicio independiente GET /api/admin/signatures) =====
+export type SignatureItem = {
+  key: string;
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  whatsappUrl: string;
+  html: string;
+  preview: string;
+  plain: string;
+};
+
+export type SignatureDirectory = {
+  me: string | null;
+  signatures: SignatureItem[];
+};
+
+// NOTA DE PRUEBA (COBERTURA-OFICIAL.md):
+// La firma propia de Luz está deliberadamente en SEGUNDO lugar para demostrar el ordenamiento
+// case-insensitive y el marcador «Tu firma» sin mutar el orden relativo del resto.
+export function buildSyntheticSignatureDirectory(activeEmail: string | null): SignatureDirectory {
+  const mkHtml = (name: string, role: string, email: string, phone: string) =>
+    `<table cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,sans-serif;font-size:13px;color:#141418;line-height:1.45;"><tr><td style="padding-right:14px;border-right:3px solid #1f6bff;"><strong style="font-size:15px;color:#141418;">${name}</strong><br/><span style="color:#525866;">${role} · SVG Visual</span></td><td style="padding-left:14px;"><a href="mailto:${email}" style="color:#1f6bff;text-decoration:none;">${email}</a><br/><span style="color:#525866;">${phone}</span><br/><span style="font-size:11px;color:#ff5c00;font-weight:bold;">Datos sintéticos · example.invalid</span></td></tr></table>`;
+
+  const mkPreview = (name: string, role: string, email: string, phone: string) =>
+    `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>body{margin:0;padding:14px;background:#ffffff;font-family:Arial,sans-serif;}</style></head><body>${mkHtml(name, role, email, phone)}</body></html>`;
+
+  const items: SignatureItem[] = [
+    {
+      key: 'mar-admin-comercial',
+      name: 'Mar Ríos — Coordinación Comercial y Alianzas Estratégicas',
+      role: 'Admin comercial',
+      email: 'mar.rios@example.invalid',
+      phone: '+57 300 000 0102',
+      whatsappUrl: 'https://wa.me/573000000102',
+      html: mkHtml('Mar Ríos', 'Admin comercial', 'mar.rios@example.invalid', '+57 300 000 0102'),
+      preview: mkPreview('Mar Ríos — Coordinación Comercial y Alianzas Estratégicas', 'Admin comercial', 'mar.rios@example.invalid', '+57 300 000 0102'),
+      plain: 'Mar Ríos\nAdmin comercial · SVG Visual\nmar.rios@example.invalid\n+57 300 000 0102\n(Datos sintéticos · example.invalid)',
+    },
+    {
+      key: 'luz-direccion',
+      name: 'Luz Vega',
+      role: 'Propietaria · Dirección',
+      email: 'luz.vega@example.invalid',
+      phone: '+57 300 000 0101',
+      whatsappUrl: 'https://wa.me/573000000101',
+      html: mkHtml('Luz Vega', 'Propietaria · Dirección', 'luz.vega@example.invalid', '+57 300 000 0101'),
+      preview: mkPreview('Luz Vega', 'Propietaria · Dirección', 'luz.vega@example.invalid', '+57 300 000 0101'),
+      plain: 'Luz Vega\nPropietaria · Dirección · SVG Visual\nluz.vega@example.invalid\n+57 300 000 0101\n(Datos sintéticos · example.invalid)',
+    },
+    {
+      key: 'sol-finanzas',
+      name: 'Sol Pardo',
+      role: 'Admin financiera',
+      email: 'sol.pardo@example.invalid',
+      phone: '+57 300 000 0103',
+      whatsappUrl: 'https://wa.me/573000000103',
+      html: mkHtml('Sol Pardo', 'Admin financiera', 'sol.pardo@example.invalid', '+57 300 000 0103'),
+      preview: mkPreview('Sol Pardo', 'Admin financiera', 'sol.pardo@example.invalid', '+57 300 000 0103'),
+      plain: 'Sol Pardo\nAdmin financiera · SVG Visual\nsol.pardo@example.invalid\n+57 300 000 0103\n(Datos sintéticos · example.invalid)',
+    },
+  ];
+
+  return { me: activeEmail, signatures: items };
+}
+
+export const profileSyntheticEmails: Record<string, string> = {
+  luz: 'LUZ.VEGA@example.invalid', // Mayúsculas intencionales para probar comparación case-insensitive
+  sol: 'sol.pardo@example.invalid',
+  mar: 'mar.rios@example.invalid',
+  rio: 'rio.diseno@example.invalid',
+};
+
+// ===== Páginas de propuesta (/admin/propuestas · pm_quote_pages) =====
+export type QuotePageStatus = 'borrador' | 'publicada' | 'archivada';
+export type QuotePageRecord = {
+  id: string;
+  quote_id: string | null;
+  slug: string;
+  title: string;
+  status: QuotePageStatus;
+  html: string;
+  css: string;
+  updated_at: string;
+};
+
+export const initialQuotePages: QuotePageRecord[] = [
+  {
+    id: 'qp-1',
+    quote_id: 'C-01',
+    slug: 'ampliacion-catalogo-atlas',
+    title: 'Propuesta web · Tienda Atlas (Fase 2)',
+    status: 'publicada',
+    css: 'body{font-family:Arial,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#141418;} .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;} h1{font-size:20px;margin:0 0 8px;}',
+    html: '<div class="card"><h1>Propuesta web · Tienda Atlas</h1><p>Resumen comercial interactivo vinculado a la cotización <strong>C-01</strong>. Las opciones A y B son excluyentes y se aprueban por separado.</p><p style="color:#ff5c00;font-weight:bold;">Vista previa sintética · no publicada externamente.</p></div>',
+    updated_at: date(-2),
+  },
+  {
+    id: 'qp-2',
+    quote_id: 'C-02',
+    slug: 'identidad-brisa-borrador',
+    title: 'Borrador narrativo · Identidad Brisa',
+    status: 'borrador',
+    css: 'body{font-family:Arial,sans-serif;margin:0;padding:24px;background:#fff;color:#141418;} h1{font-size:19px;margin:0 0 6px;color:#ff5c00;}',
+    html: '<h1>Identidad Brisa</h1><p>Alcance narrativo en preparación. Precio pendiente de definir en <strong>C-02</strong>.</p>',
+    updated_at: date(-1),
+  },
+];
+
+// ===== Catálogo de servicios del sitio (/admin/services · distinto de Tarifario SELVA Care) =====
+export type WebServiceRecord = {
+  id: string;
+  title: string;
+  category: string;
+  summary: string;
+  status: 'borrador' | 'visible_en_sitio' | 'oculto';
+  sortOrder: number;
+};
+
+export const initialWebServices: WebServiceRecord[] = [
+  {
+    id: 'svc-1',
+    title: 'Identidad Visual y Sistemas de Marca',
+    category: 'Branding',
+    summary: 'Logotipos, paletas, tipografías y manuales vivos listos para digital e impreso.',
+    status: 'visible_en_sitio',
+    sortOrder: 1,
+  },
+  {
+    id: 'svc-2',
+    title: 'Plataformas Web y Productos SaaS',
+    category: 'Desarrollo',
+    summary: 'Aplicaciones rápidas en Next.js, paneles administrativos y flujos operativos a medida.',
+    status: 'visible_en_sitio',
+    sortOrder: 2,
+  },
+  {
+    id: 'svc-3',
+    title: 'Automatización e IA Aplicada',
+    category: 'IA',
+    summary: 'Agentes contextuales, OCR de documentos y asistentes internos con cuotas seguras.',
+    status: 'borrador',
+    sortOrder: 3,
+  },
+];
+
+// ===== Testimonios (/admin/testimonials · solo ejemplos sintéticos) =====
+export type TestimonialRecord = {
+  id: string;
+  author: string;
+  company: string;
+  quote: string;
+  status: 'borrador' | 'aprobado' | 'oculto';
+  synthetic: true;
+};
+
+export const initialTestimonials: TestimonialRecord[] = [
+  {
+    id: 'tst-1',
+    author: 'Camila Soto (ejemplo)',
+    company: 'Taller Nimbo (ficticio)',
+    quote: 'Ejemplo sintético de testimonio para validar el diseño del panel antes de cargar opiniones reales autorizadas.',
+    status: 'borrador',
+    synthetic: true,
+  },
+  {
+    id: 'tst-2',
+    author: 'Nicolás Mora (ejemplo)',
+    company: 'Estudio Orilla (ficticio)',
+    quote: 'Texto ficticio reservado para probar la edición, aprobación y ocultamiento sin publicar en el sitio.',
+    status: 'oculto',
+    synthetic: true,
+  },
+];
+
+// ===== Registro de tiempo por tarea (pm_time_entries) =====
+export type TimeEntryRecord = {
+  id: string;
+  task_id: string;
+  project_id: string | null;
+  entry_date: string;
+  minutes: number;
+  note: string;
+  source: 'manual' | 'cronometro';
+  member_id: string;
+};
+
+export const initialTimeEntries: TimeEntryRecord[] = [
+  {
+    id: 'te-1',
+    task_id: tasks[0]?.id ?? 't-1',
+    project_id: 'atlas',
+    entry_date: date(-1),
+    minutes: 90,
+    note: 'Revisión de respuesta de pasarela sandbox.',
+    source: 'manual',
+    member_id: 'luz',
+  },
+  {
+    id: 'te-2',
+    task_id: tasks[1]?.id ?? 't-2',
+    project_id: 'atlas',
+    entry_date: date(),
+    minutes: 45,
+    note: 'Ajuste de proporciones 4:5 en imágenes.',
+    source: 'manual',
+    member_id: 'mar',
+  },
+];
+
+// ===== Comentarios de tarea (pm_comments · distintos de Notas de equipo y memoria de Colibrí) =====
+export type TaskCommentRecord = {
+  id: string;
+  task_id: string;
+  author_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+};
+
+export const initialTaskComments: TaskCommentRecord[] = [
+  {
+    id: 'cm-1',
+    task_id: tasks[0]?.id ?? 't-1',
+    author_id: 'mar',
+    author_name: 'Mar',
+    body: 'El cliente confirmó envío del acceso sandbox para mañana en la mañana.',
+    created_at: date(-1),
+  },
+];
+
+// ===== Actividad operativa (pm_activity) =====
+export type ActivityEventRecord = {
+  id: string;
+  entity: 'task' | 'project' | 'meeting' | 'note' | 'quote' | 'service' | 'testimonial' | 'time';
+  action: string;
+  detail: string;
+  actor_name: string;
+  created_at: string;
+};
+
+export const initialActivityLog: ActivityEventRecord[] = [
+  {
+    id: 'act-1',
+    entity: 'task',
+    action: 'bloqueada',
+    detail: 'Validar pago de prueba quedó bloqueada esperando entorno sandbox.',
+    actor_name: 'Luz',
+    created_at: date(-1),
+  },
+  {
+    id: 'act-2',
+    entity: 'meeting',
+    action: 'programada',
+    detail: 'Revisión de entrega Atlas registrada con Luz y Mar.',
+    actor_name: 'Luz',
+    created_at: date(-1),
+  },
+  {
+    id: 'act-3',
+    entity: 'note',
+    action: 'publicada',
+    detail: 'Nota de equipo vinculada a la tarea de sandbox de Tienda Atlas.',
+    actor_name: 'Luz',
+    created_at: date(),
+  },
+];
+
+// ===== Estructura conceptual Telegram (telegram_groups, telegram_topics, telegram_group_members) =====
+export const conceptualTelegramStructure = {
+  groups: [
+    { id: 'tg-1', label: 'Equipo interno SVG (demo)', kind: 'internal', brand: 'svg', active: false },
+    { id: 'tg-2', label: 'Canal cliente · Taller Nimbo (demo)', kind: 'client', brand: 'svg', active: false },
+  ],
+  topics: [
+    { id: 'tt-1', group_id: 'tg-1', project_id: 'atlas', skill: 'Seguimientos', thread_ref: 'tema-101' },
+    { id: 'tt-2', group_id: 'tg-1', project_id: 'brisa', skill: 'Entregas', thread_ref: 'tema-102' },
+  ],
+  approvers: [
+    { id: 'tm-1', group_id: 'tg-1', member: 'Luz', can_approve: true },
+    { id: 'tm-2', group_id: 'tg-1', member: 'Sol', can_approve: true },
+    { id: 'tm-3', group_id: 'tg-1', member: 'Río', can_approve: false },
+  ],
+};
